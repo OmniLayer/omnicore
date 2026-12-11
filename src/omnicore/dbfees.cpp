@@ -164,6 +164,7 @@ void COmniFeeCache::DistributeCache(const uint32_t &propertyId, int block)
 
     if (cachedAmount == 0) {
         PrintToLog("Aborting fee distribution for property %d, the fee cache is empty!\n", propertyId);
+        return;
     }
 
     OwnerAddrType receiversSet;
