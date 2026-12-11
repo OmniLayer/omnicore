@@ -391,7 +391,14 @@ bool CMPTransaction::interpret_SendToMany()
         SwapByteOrder64(valueN);
 
         outputValuesForSTM.push_back(std::make_tuple(outputN, valueN));
-        nValue += valueN;
+        if (valueN > static_cast<uint64_t>(MAX_INT_8_BYTES) ||
+            nValue > static_cast<uint64_t>(MAX_INT_8_BYTES) - valueN) {
+            // Saturate above MAX_INT_8_BYTES (INT64_MIN when signed) so logicMath_SendToMany()
+            // always rejects overflow without uint64_t wraparound.
+            nValue = static_cast<uint64_t>(MAX_INT_8_BYTES) + 1;
+        } else {
+            nValue += valueN;
+        }
 
         pos = pos + 9;
 
@@ -1684,10 +1691,20 @@ int CMPTransaction::logicMath_SendToMany()
     uint64_t totalAmount = 0;
     uint8_t totalOutputs = 0;
 
-    // Check if all outputs refer to valid destinations
+    // Check if all outputs refer to valid destinations and have valid amounts
     for (const std::tuple<uint8_t, uint64_t>& entry : outputValuesForSTM) {
         uint8_t output = std::get<0>(entry);
         uint64_t amount = std::get<1>(entry);
+
+        if (amount == 0 || MAX_INT_8_BYTES < amount) {
+            PrintToLog("%s(): rejected: entry amount out of range or zero: %d\n", __func__, amount);
+            return (PKT_ERROR_SEND_MANY -23);
+        }
+
+        if (totalAmount > static_cast<uint64_t>(MAX_INT_8_BYTES) - amount) {
+            PrintToLog("%s(): rejected: total amount overflow\n", __func__);
+            return (PKT_ERROR_SEND_MANY -23);
+        }
 
         std::string receiver;
         if (!getValidStmAddressAt(output, receiver)) {
