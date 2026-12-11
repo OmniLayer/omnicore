@@ -413,8 +413,8 @@ void TXHistoryDialog::UpdateHistory()
                 QTableWidgetItem *amountCell = new QTableWidgetItem(QString::fromStdString(htxo.amount));
                 QTableWidgetItem *iconCell = new QTableWidgetItem;
                 QTableWidgetItem *txidCell = new QTableWidgetItem(QString::fromStdString(txid.GetHex()));
-                std::string sortKey = strprintf("%06d%010d",htxo.blockHeight,htxo.blockByteOffset);
-                if(htxo.blockHeight == 0) sortKey = strprintf("%06d%010D",999999,htxo.blockByteOffset); // spoof the hidden value to ensure pending txs are sorted top
+                std::string sortKey = strprintf("%010d%010d",htxo.blockHeight,htxo.blockByteOffset);
+                if(htxo.blockHeight == 0) sortKey = strprintf("%010d%010d",std::numeric_limits<int>::max(),htxo.blockByteOffset); // spoof the hidden value to ensure pending txs are sorted top
                 QTableWidgetItem *sortKeyCell = new QTableWidgetItem(QString::fromStdString(sortKey));
                 addressCell->setTextAlignment(Qt::AlignLeft + Qt::AlignVCenter);
                 amountCell->setTextAlignment(Qt::AlignRight + Qt::AlignVCenter);
