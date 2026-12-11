@@ -62,7 +62,7 @@ std::map<std::string, uint256> FetchWalletOmniTransactions(interfaces::Wallet& i
         if (!pDbTransactionList->getValidMPTX(txHash, &blockHeight)) continue;
         if (blockHeight < startBlock || blockHeight > endBlock) continue;
         int blockPosition = pDbTransaction->FetchTransactionPosition(txHash);
-        std::string sortKey = strprintf("%06d%010d", blockHeight, blockPosition);
+        std::string sortKey = strprintf("%010d%010d", blockHeight, blockPosition);
         mapResponse.emplace(sortKey, txHash);
         seenHashes.insert(txHash);
         if (mapResponse.size() >= count) break;
@@ -73,7 +73,7 @@ std::map<std::string, uint256> FetchWalletOmniTransactions(interfaces::Wallet& i
     for (const auto& [blockHeight, txHash] : mySTOReceipts) {
         if (seenHashes.find(txHash) != seenHashes.end()) continue; // an STO may already be in the wallet if we sent it
         int blockPosition = pDbTransaction->FetchTransactionPosition(txHash);
-        std::string sortKey = strprintf("%06d%010d", blockHeight, blockPosition);
+        std::string sortKey = strprintf("%010d%010d", blockHeight, blockPosition);
         mapResponse.emplace(sortKey, txHash);
     }
 #endif
