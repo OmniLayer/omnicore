@@ -123,4 +123,15 @@ BOOST_AUTO_TEST_CASE(output_nulldata_testnet)
 }
 
 
+BOOST_AUTO_TEST_CASE(witness_never_allowed_on_mainnet_compat_v0_12_0_1)
+{
+    for (int h : {0, 999998, 999999, 1000000, 2000000}) {
+        BOOST_CHECK(!IsAllowedOutputType(TxoutType::WITNESS_V0_KEYHASH, h));
+        BOOST_CHECK(!IsAllowedOutputType(TxoutType::WITNESS_V0_SCRIPTHASH, h));
+        BOOST_CHECK(!IsAllowedOutputType(TxoutType::WITNESS_V1_TAPROOT, h));
+        BOOST_CHECK(!IsAllowedInputType(TxoutType::WITNESS_V0_KEYHASH, h));
+        BOOST_CHECK(!IsAllowedInputType(TxoutType::WITNESS_V1_TAPROOT, h));
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
