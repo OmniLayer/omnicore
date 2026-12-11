@@ -89,5 +89,45 @@ BOOST_AUTO_TEST_CASE(update_feature)
     BOOST_CHECK_EQUAL(oldActivationBlock, ConsensusParams().MSC_BET_BLOCK);
 }
 
+BOOST_AUTO_TEST_CASE(unactivated_features_stay_disabled_past_999999)
+{
+    const uint16_t unactivatedFeatures[] = {
+        FEATURE_BETTING,
+        FEATURE_FEES,
+        FEATURE_STOV1,
+        FEATURE_FREEZENOTICE,
+        FEATURE_FREEDEX,
+        FEATURE_NONFUNGIBLE,
+        FEATURE_NONFUNGIBLE_ISSUER,
+        FEATURE_DELEGATEDISSUANCE,
+        FEATURE_SEND_TO_MANY,
+        FEATURE_NFTS,
+    };
+
+    for (int height : {999998, 999999, 1000000, 2000000}) {
+        for (uint16_t featureId : unactivatedFeatures) {
+            BOOST_CHECK(!IsFeatureActivated(featureId, height));
+        }
+        BOOST_CHECK(!IsTransactionTypeAllowed(height, OMNI_PROPERTY_MSC, MSC_TYPE_OFFER_ACCEPT_A_BET, MP_TX_PKT_V0));
+        BOOST_CHECK(!IsTransactionTypeAllowed(height, OMNI_PROPERTY_MSC, MSC_TYPE_SEND_TO_OWNERS, MP_TX_PKT_V1));
+        BOOST_CHECK(!IsTransactionTypeAllowed(height, OMNI_PROPERTY_MSC, MSC_TYPE_SEND_NONFUNGIBLE, MP_TX_PKT_V0));
+        BOOST_CHECK(!IsTransactionTypeAllowed(height, OMNI_PROPERTY_MSC, MSC_TYPE_NONFUNGIBLE_DATA, MP_TX_PKT_V0));
+        BOOST_CHECK(!IsTransactionTypeAllowed(height, OMNI_PROPERTY_MSC, MSC_TYPE_ADD_DELEGATE, MP_TX_PKT_V0));
+        BOOST_CHECK(!IsTransactionTypeAllowed(height, OMNI_PROPERTY_MSC, MSC_TYPE_REMOVE_DELEGATE, MP_TX_PKT_V0));
+        BOOST_CHECK(!IsTransactionTypeAllowed(height, OMNI_PROPERTY_MSC, MSC_TYPE_SEND_TO_MANY, MP_TX_PKT_V0));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(deactivate_feature_works_past_999999)
+{
+    BOOST_CHECK(IsFeatureActivated(FEATURE_METADEX, 1000000));
+    BOOST_CHECK(DeactivateFeature(FEATURE_METADEX, 1000000));
+    BOOST_CHECK(!IsFeatureActivated(FEATURE_METADEX, 1000000));
+    BOOST_CHECK(!IsFeatureActivated(FEATURE_METADEX, 1000001));
+    BOOST_CHECK(!IsFeatureActivated(FEATURE_METADEX, 2000000));
+
+    ResetConsensusParams();
+    BOOST_CHECK(IsFeatureActivated(FEATURE_METADEX, 1000000));
+}
 
 BOOST_AUTO_TEST_SUITE_END()

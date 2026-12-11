@@ -218,6 +218,9 @@ std::vector<TransactionCheckpoint> CMainConsensusParams::GetTransactions() const
     return vTransactions;
 }
 
+//! Sentinel block height for features that have not been activated
+static constexpr int NEVER_ACTIVATED_BLOCK = std::numeric_limits<int>::max();
+
 /**
  * Constructor for mainnet consensus parameters.
  */
@@ -239,8 +242,9 @@ CMainConsensusParams::CMainConsensusParams()
     SCRIPTHASH_BLOCK = 322000;
     MULTISIG_BLOCK = 0;
     NULLDATA_BLOCK = 395000;
-    WITNESS_V0_BLOCK = 999999;
-    WITNESS_V1_BLOCK = 999999;
+    // v0.12.0.1 never allows witness outputs/inputs on mainnet; keep that, do not use the 999999 sentinel
+    WITNESS_V0_BLOCK = NEVER_ACTIVATED_BLOCK;
+    WITNESS_V1_BLOCK = NEVER_ACTIVATED_BLOCK;
     // Transaction restrictions:
     MSC_ALERT_BLOCK = 0;
     MSC_SEND_BLOCK = 249498;
@@ -250,22 +254,22 @@ CMainConsensusParams::CMainConsensusParams()
     MSC_STO_BLOCK = 342650;
     MSC_METADEX_BLOCK = 400000;
     MSC_SEND_ALL_BLOCK = 395000;
-    MSC_BET_BLOCK = 999999;
-    MSC_STOV1_BLOCK = 999999;
+    MSC_BET_BLOCK = NEVER_ACTIVATED_BLOCK;
+    MSC_STOV1_BLOCK = NEVER_ACTIVATED_BLOCK;
     MSC_ANYDATA_BLOCK = 0;
-    MSC_NONFUNGIBLE_BLOCK = 999999;
-    MSC_DELEGATED_ISSUANCE_BLOCK = 999999;
-    MSC_SEND_TO_MANY_BLOCK = 999999;
-    MSC_NFT_BLOCK = 999999;
+    MSC_NONFUNGIBLE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    MSC_DELEGATED_ISSUANCE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    MSC_SEND_TO_MANY_BLOCK = NEVER_ACTIVATED_BLOCK;
+    MSC_NFT_BLOCK = NEVER_ACTIVATED_BLOCK;
     // Other feature activations:
     GRANTEFFECTS_FEATURE_BLOCK = 394500;
     DEXMATH_FEATURE_BLOCK = 395000;
     SPCROWDCROSSOVER_FEATURE_BLOCK = 395000;
     TRADEALLPAIRS_FEATURE_BLOCK = 438500;
-    FEES_FEATURE_BLOCK = 999999;
-    FREEZENOTICE_FEATURE_BLOCK = 999999;
-    FREEDEX_FEATURE_BLOCK = 999999;
-    NONFUNGIBLETOKEN_ISSUER_DATA = 999999;
+    FEES_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    FREEZENOTICE_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    FREEDEX_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    NONFUNGIBLETOKEN_ISSUER_DATA = NEVER_ACTIVATED_BLOCK;
 }
 
 /**
@@ -300,13 +304,13 @@ CTestNetConsensusParams::CTestNetConsensusParams()
     MSC_STO_BLOCK = 0;
     MSC_METADEX_BLOCK = 0;
     MSC_SEND_ALL_BLOCK = 0;
-    MSC_BET_BLOCK = 999999;
+    MSC_BET_BLOCK = NEVER_ACTIVATED_BLOCK;
     MSC_STOV1_BLOCK = 0;
     MSC_ANYDATA_BLOCK = 0;
     MSC_NONFUNGIBLE_BLOCK = 0;
     MSC_DELEGATED_ISSUANCE_BLOCK = 0;
     MSC_SEND_TO_MANY_BLOCK = 0;
-    MSC_NFT_BLOCK = 999999;
+    MSC_NFT_BLOCK = NEVER_ACTIVATED_BLOCK;
     // Other feature activations:
     GRANTEFFECTS_FEATURE_BLOCK = 0;
     DEXMATH_FEATURE_BLOCK = 0;
@@ -350,22 +354,22 @@ CRegTestConsensusParams::CRegTestConsensusParams()
     MSC_STO_BLOCK = 0;
     MSC_METADEX_BLOCK = 0;
     MSC_SEND_ALL_BLOCK = 0;
-    MSC_BET_BLOCK = 999999;
-    MSC_STOV1_BLOCK = 999999;
+    MSC_BET_BLOCK = NEVER_ACTIVATED_BLOCK;
+    MSC_STOV1_BLOCK = NEVER_ACTIVATED_BLOCK;
     MSC_ANYDATA_BLOCK = 0;
     MSC_NONFUNGIBLE_BLOCK = 0;
     MSC_DELEGATED_ISSUANCE_BLOCK = 0;
     MSC_SEND_TO_MANY_BLOCK = 0;
     MSC_NFT_BLOCK = 0;
     // Other feature activations:
-    GRANTEFFECTS_FEATURE_BLOCK = 999999;
-    DEXMATH_FEATURE_BLOCK = 999999;
-    SPCROWDCROSSOVER_FEATURE_BLOCK = 999999;
-    TRADEALLPAIRS_FEATURE_BLOCK = 999999;
-    FEES_FEATURE_BLOCK = 999999;
-    FREEZENOTICE_FEATURE_BLOCK = 999999;
-    FREEDEX_FEATURE_BLOCK = 999999;
-    NONFUNGIBLETOKEN_ISSUER_DATA = 999999;
+    GRANTEFFECTS_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    DEXMATH_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    SPCROWDCROSSOVER_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    TRADEALLPAIRS_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    FEES_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    FREEZENOTICE_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    FREEDEX_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
+    NONFUNGIBLETOKEN_ISSUER_DATA = NEVER_ACTIVATED_BLOCK;
 }
 
 //! Consensus parameters for mainnet
@@ -608,55 +612,55 @@ bool DeactivateFeature(uint16_t featureId, int transactionBlock)
     std::string featureName = GetFeatureName(featureId);
     switch (featureId) {
         case FEATURE_CLASS_C:
-            MutableConsensusParams().NULLDATA_BLOCK = 999999;
+            MutableConsensusParams().NULLDATA_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_METADEX:
-            MutableConsensusParams().MSC_METADEX_BLOCK = 999999;
+            MutableConsensusParams().MSC_METADEX_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_BETTING:
-            MutableConsensusParams().MSC_BET_BLOCK = 999999;
+            MutableConsensusParams().MSC_BET_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_GRANTEFFECTS:
-            MutableConsensusParams().GRANTEFFECTS_FEATURE_BLOCK = 999999;
+            MutableConsensusParams().GRANTEFFECTS_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_DEXMATH:
-            MutableConsensusParams().DEXMATH_FEATURE_BLOCK = 999999;
+            MutableConsensusParams().DEXMATH_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_SENDALL:
-            MutableConsensusParams().MSC_SEND_ALL_BLOCK = 999999;
+            MutableConsensusParams().MSC_SEND_ALL_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_SPCROWDCROSSOVER:
-            MutableConsensusParams().SPCROWDCROSSOVER_FEATURE_BLOCK = 999999;
+            MutableConsensusParams().SPCROWDCROSSOVER_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_TRADEALLPAIRS:
-            MutableConsensusParams().TRADEALLPAIRS_FEATURE_BLOCK = 999999;
+            MutableConsensusParams().TRADEALLPAIRS_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_FEES:
-            MutableConsensusParams().FEES_FEATURE_BLOCK = 999999;
+            MutableConsensusParams().FEES_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_STOV1:
-            MutableConsensusParams().MSC_STOV1_BLOCK = 999999;
+            MutableConsensusParams().MSC_STOV1_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_FREEZENOTICE:
-            MutableConsensusParams().FREEZENOTICE_FEATURE_BLOCK = 999999;
+            MutableConsensusParams().FREEZENOTICE_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_FREEDEX:
-            MutableConsensusParams().FREEDEX_FEATURE_BLOCK = 999999;
+            MutableConsensusParams().FREEDEX_FEATURE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_NONFUNGIBLE:
-            MutableConsensusParams().MSC_NONFUNGIBLE_BLOCK = 999999;
+            MutableConsensusParams().MSC_NONFUNGIBLE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_NONFUNGIBLE_ISSUER:
-            MutableConsensusParams().NONFUNGIBLETOKEN_ISSUER_DATA = 999999;
+            MutableConsensusParams().NONFUNGIBLETOKEN_ISSUER_DATA = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_DELEGATEDISSUANCE:
-            MutableConsensusParams().MSC_DELEGATED_ISSUANCE_BLOCK = 999999;
+            MutableConsensusParams().MSC_DELEGATED_ISSUANCE_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_SEND_TO_MANY:
-            MutableConsensusParams().MSC_SEND_TO_MANY_BLOCK = 999999;
+            MutableConsensusParams().MSC_SEND_TO_MANY_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         case FEATURE_NFTS:
-            MutableConsensusParams().MSC_NFT_BLOCK = 999999;
+            MutableConsensusParams().MSC_NFT_BLOCK = NEVER_ACTIVATED_BLOCK;
         break;
         default:
             return false;
