@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 
+#include <cmath>
 #include <limits>
 
 #include <boost/test/unit_test.hpp>
@@ -84,12 +85,21 @@ BOOST_AUTO_TEST_CASE(rounduint64_limits)
         BOOST_TEST_MESSAGE("Skipping 8 byte signed limit check: long double has only "
                            << std::numeric_limits<long double>::digits << " mantissa bits");
     }
-    // Note: with a 53-bit long double, the literal below becomes 2^64, which
-    // is out of range for uint64_t. This check then only passes on platforms
-    // where the conversion saturates (e.g. arm64).
-    BOOST_CHECK_EQUAL( // 8 byte unsigned
-            18446744073709551615U,
-            rounduint64(18446744073709551615.0L));
+    if (std::numeric_limits<long double>::digits >= 64) {
+        BOOST_CHECK_EQUAL( // 8 byte unsigned
+                18446744073709551615U,
+                rounduint64(18446744073709551615.0L));
+    } else {
+        // 2^64 - 1 is not representable with fewer than 64 mantissa bits:
+        // the literal rounds to 2^64, which is out of range for uint64_t,
+        // and converting it to uint64_t is undefined behavior. Check the
+        // largest exactly representable integer, 2^digits, instead, so the
+        // top of the representable range is still covered on such platforms.
+        const int digits = std::numeric_limits<long double>::digits;
+        BOOST_CHECK_EQUAL( // largest exactly representable integer
+                static_cast<uint64_t>(1) << digits,
+                rounduint64(ldexpl(1.0L, digits)));
+    }
 }
 
 BOOST_AUTO_TEST_CASE(rounduint64_types)
