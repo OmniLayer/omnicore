@@ -768,7 +768,7 @@ bool IsFeatureActivated(uint16_t featureId, int transactionBlock)
             return false;
     }
 
-    return (transactionBlock >= activationBlock);
+    return (activationBlock != NEVER_ACTIVATED_BLOCK && transactionBlock >= activationBlock);
 }
 
 /**
