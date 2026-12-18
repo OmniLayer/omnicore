@@ -435,5 +435,38 @@ BOOST_AUTO_TEST_CASE(multiple_op_return_pushes)
     }
 }
 
+BOOST_AUTO_TEST_CASE(sendtomany_total_overflow_no_wrap)
+{
+    CCoinsViewCacheOnly view;
+    int nBlock = ConsensusParams().NULLDATA_BLOCK;
+
+    std::vector<CTxOut> txInputs;
+    txInputs.push_back(createTxOut(100000, "3LzuqJs1deHYeFyJz5JXqrZXpuMk3GBEX2"));
+
+    // Two receiver entries whose uint64_t values would wrap around 2^64 to 1 if added unchecked.
+    std::vector<std::tuple<uint8_t, uint64_t>> overflowOutputs{
+        std::make_tuple(uint8_t{1}, std::numeric_limits<uint64_t>::max() - 99ULL),
+        std::make_tuple(uint8_t{2}, uint64_t{101ULL}),
+    };
+    std::vector<unsigned char> payload = CreatePayload_SendToMany(OMNI_PROPERTY_TMSC, overflowOutputs);
+
+    std::vector<CTxOut> txOutputs;
+    {
+        std::vector<unsigned char> data = ParseHex("6f6d6e69");
+        data.insert(data.end(), payload.begin(), payload.end());
+        CScript scriptPubKey;
+        scriptPubKey << OP_RETURN << data;
+        txOutputs.push_back(CTxOut(0, scriptPubKey));
+    }
+    txOutputs.push_back(createTxOut(546, "1NNQKWM8mC35pBNPxV1noWFZEw7A5X6zXz"));
+    txOutputs.push_back(createTxOut(546, "3QHw8qKf1vQkMnSVXarq7N4PYzz1G3mAK4"));
+
+    CTransaction dummyTx = TxClassC(view, txInputs, txOutputs);
+
+    CMPTransaction metaTx;
+    BOOST_CHECK_EQUAL(ParseTransaction(view, dummyTx, nBlock, 1, metaTx), 0);
+    BOOST_CHECK(metaTx.interpret_Transaction());
+    BOOST_CHECK(metaTx.getAmount() > static_cast<uint64_t>(MAX_INT_8_BYTES));
+}
 
 BOOST_AUTO_TEST_SUITE_END()
