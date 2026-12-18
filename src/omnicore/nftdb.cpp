@@ -98,8 +98,8 @@ bool CMPNonFungibleTokensDB::MoveNonFungibleTokens(const uint32_t &propertyId, c
     // does 'to' have adjacent ranges that need to be merged?
     bool bToAdjacentRangeBefore = false;
     bool bToAdjacentRangeAfter = false;
-    std::string rangeBelowOwner = GetNonFungibleTokenValue(propertyId, tokenIdStart - 1, NonFungibleStorage::RangeIndex);
-    std::string rangeAfterOwner = GetNonFungibleTokenValue(propertyId, tokenIdEnd + 1, NonFungibleStorage::RangeIndex);
+    std::string rangeBelowOwner = (tokenIdStart > 1) ? GetNonFungibleTokenValue(propertyId, tokenIdStart - 1, NonFungibleStorage::RangeIndex) : std::string{};
+    std::string rangeAfterOwner = (tokenIdEnd < std::numeric_limits<int64_t>::max()) ? GetNonFungibleTokenValue(propertyId, tokenIdEnd + 1, NonFungibleStorage::RangeIndex) : std::string{};
     if (rangeBelowOwner == to) {
         bToAdjacentRangeBefore = true;
     }
@@ -146,18 +146,14 @@ bool CMPNonFungibleTokensDB::ChangeNonFungibleTokenData(const uint32_t &property
 {
     if (msc_debug_nftdb) PrintToLog("%s(): %d:%d:%d:%s:%s, line %d, file: %s\n", __FUNCTION__, propertyId, tokenIdStart, tokenIdEnd, data, type == NonFungibleStorage::IssuerData ? "IssuerData" : "HolderData", __LINE__, __FILE__);
 
-    // Get all ranges in the range we are setting.
+    // Get all existing ranges overlapping [tokenIdStart, tokenIdEnd].
     std::set<std::pair<int64_t,int64_t>> ranges;
-    for (int64_t i = tokenIdStart; i <= tokenIdEnd;) {
-        auto tokenRange = GetRange(propertyId, i, type);
-
-        // Not found, no data range set.
-        if (tokenRange == std::make_pair(int64_t{0}, int64_t{0})) {
-            break;
+    CDBaseIterator it{NewIterator(), PartialKey<NFTKey>(BaseKey{propertyId, type})};
+    for (; it; ++it) {
+        auto nkey = it.Key<NFTKey>();
+        if (nkey.tokenIdEnd >= tokenIdStart && nkey.tokenIdStart <= tokenIdEnd) {
+            ranges.emplace(nkey.tokenIdStart, nkey.tokenIdEnd);
         }
-
-        ranges.insert(tokenRange);
-        i = tokenRange.second + 1;
     }
 
     // If we have previous ranges rewrite if needed

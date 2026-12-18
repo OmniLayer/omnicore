@@ -117,4 +117,31 @@ BOOST_AUTO_TEST_CASE(nftdb_test_sequence)
     BOOST_CHECK_EQUAL("Bob", UITDb->GetNonFungibleTokenValueInRange(50, 2300, 2400));
 }
 
+BOOST_AUTO_TEST_CASE(nftdb_change_data_overlap_and_max_id)
+{
+    std::unique_ptr<CMPNonFungibleTokensDB> UITDb{new CMPNonFungibleTokensDB(gArgs.GetDataDirNet() / "OMNI_nftdb_overlap", true)};
+
+    // Setting HolderData on [5..7] then overwriting [1..10] (with a gap at 1..4) must replace [5..7].
+    UITDb->CreateNonFungibleTokens(51, 10, "Alice", "grant");
+    BOOST_CHECK(UITDb->ChangeNonFungibleTokenData(51, 5, 7, "old", NonFungibleStorage::HolderData));
+    BOOST_CHECK_EQUAL("old", UITDb->GetNonFungibleTokenValue(51, 6, NonFungibleStorage::HolderData));
+
+    BOOST_CHECK(UITDb->ChangeNonFungibleTokenData(51, 1, 10, "new", NonFungibleStorage::HolderData));
+    BOOST_CHECK_EQUAL("new", UITDb->GetNonFungibleTokenValue(51, 1, NonFungibleStorage::HolderData));
+    BOOST_CHECK_EQUAL("new", UITDb->GetNonFungibleTokenValue(51, 5, NonFungibleStorage::HolderData));
+    BOOST_CHECK_EQUAL("new", UITDb->GetNonFungibleTokenValue(51, 6, NonFungibleStorage::HolderData));
+    BOOST_CHECK_EQUAL("new", UITDb->GetNonFungibleTokenValue(51, 7, NonFungibleStorage::HolderData));
+    BOOST_CHECK_EQUAL("new", UITDb->GetNonFungibleTokenValue(51, 10, NonFungibleStorage::HolderData));
+
+    // Boundary check at INT64_MAX must not overflow signed int64_t.
+    const int64_t maxId = std::numeric_limits<int64_t>::max();
+    std::pair<int64_t, int64_t> maxRange = UITDb->CreateNonFungibleTokens(52, maxId, "Alice", "max");
+    BOOST_CHECK_EQUAL(1, maxRange.first);
+    BOOST_CHECK_EQUAL(maxId, maxRange.second);
+    BOOST_CHECK(UITDb->ChangeNonFungibleTokenData(52, maxId, maxId, "edge", NonFungibleStorage::IssuerData));
+    BOOST_CHECK_EQUAL("edge", UITDb->GetNonFungibleTokenValue(52, maxId, NonFungibleStorage::IssuerData));
+    BOOST_CHECK(UITDb->MoveNonFungibleTokens(52, maxId, maxId, "Alice", "Bob"));
+    BOOST_CHECK_EQUAL("Bob", UITDb->GetNonFungibleTokenValue(52, maxId, NonFungibleStorage::RangeIndex));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
