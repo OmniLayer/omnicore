@@ -173,6 +173,8 @@ std::vector<ConsensusCheckpoint> CMainConsensusParams::GetCheckpoints() const
                   uint256S("3cc8a806a4541c0fe758180bbe6ee51033afbef170c82c94c26649bca57b89c6") },
         { 562708, uint256S("0000000000000000001e8a2aeca536b0ee2b97ae85f83980f00a329dd93ac557"),
                   uint256S("f06698346373e7e7df1fa4227f45695d05fcf26096e7200499af23644a1ed762") },
+        { 982029, uint256S("00000000000000000000ad9bea0f3b9f7c20afc0abae8eb1f3100f69ec5ea786"),
+                  uint256S("06a9c746a9c7bfacc34cc5c8b1069dec5e0e4d470085ec2ac06b9310609fc049") },
     };
 
     return vCheckpoints;
