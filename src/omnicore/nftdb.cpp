@@ -36,8 +36,25 @@ struct NFTKey : BaseKey {
 
     SERIALIZE_METHODS(NFTKey, obj) {
         READWRITEAS(BaseKey, obj);
-        READWRITE(obj.tokenIdStart);
-        READWRITE(obj.tokenIdEnd);
+        uint64_t start = 0;
+        uint64_t end = 0;
+        SER_WRITE(obj, {
+            if (obj.tokenIdStart < 0 || obj.tokenIdEnd < 0) {
+                throw std::ios_base::failure("NFTKey tokenId out of range");
+            }
+            start = static_cast<uint64_t>(obj.tokenIdStart);
+            end = static_cast<uint64_t>(obj.tokenIdEnd);
+        });
+        READWRITE(Using<BigEndian64>(start));
+        READWRITE(Using<BigEndian64>(end));
+        SER_READ(obj, {
+            if (start > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
+                end > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+                throw std::ios_base::failure("NFTKey tokenId out of range");
+            }
+            obj.tokenIdStart = static_cast<int64_t>(start);
+            obj.tokenIdEnd = static_cast<int64_t>(end);
+        });
     }
 
     std::string ToString() const
@@ -352,8 +369,7 @@ std::map<uint32_t, std::vector<std::pair<int64_t, int64_t>>> CMPNonFungibleToken
 {
     std::map<uint32_t, std::vector<std::pair<int64_t, int64_t>>> uniqueMap;
     auto rangeIndex = NonFungibleStorage::RangeIndex;
-    CDBaseIterator it{NewIterator()};
-    if (propertyId) it.Seek(PartialKey<NFTKey>(BaseKey{propertyId, rangeIndex}));
+    CDBaseIterator it{NewIterator(), propertyId ? PartialKey<NFTKey>(BaseKey{propertyId, rangeIndex}) : CPartialKey{NFTKey::prefix}};
     for (; it; ++it) {
         auto nkey = it.Key<NFTKey>();
         if (nkey.type != rangeIndex || it.Value() != address) continue;
