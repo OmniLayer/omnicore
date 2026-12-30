@@ -622,6 +622,8 @@ void SetupServerArgs(ArgsManager& argsman)
     argsman.AddArg("-omnishowblockconsensushash", "Calculate and log the consensus hash for the specified block", false, OptionsCategory::OMNI);
     argsman.AddArg("-omniuseragent", "Show Omni and Omni version in user agent string (default: 1)", false, OptionsCategory::OMNI);
     argsman.AddArg("-omnisafeaddresses", "Enforce using of Omni safe address over segwit and taproot (default: 1)", false, OptionsCategory::OMNI);
+    argsman.AddArg("-omniunsafe_skipparseheight=<n>", "Regtest only: skip Omni parsing of the given confirmed block height so catch-up can be tested (default: -1, disabled)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+    argsman.AddArg("-omnidebugcoinscachelimit=<n>", "Maximum in-memory Omni coins kept while parsing below the chainstate tip (default: 65536). Debug only; negative uses the default", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
 
 #if HAVE_DECL_FORK
     argsman.AddArg("-daemon", strprintf("Run in the background as a daemon and accept commands (default: %d)", DEFAULT_DAEMON), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);

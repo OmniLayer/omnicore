@@ -155,7 +155,7 @@ public:
     }
 };
 
-void COmniValidationInterface::RewindDBsState(const CBlockIndex* pindex)
+bool COmniValidationInterface::RewindDBsState(const CBlockIndex* pindex)
 {
     // Check if any freeze related transactions would be rolled back - if so wipe the state and startclean
     auto nHeight = pindex->nHeight - 1;
@@ -207,10 +207,18 @@ void COmniValidationInterface::RewindDBsState(const CBlockIndex* pindex)
     global_wallet_property_list.clear();
     CheckWalletUpdate();
     uiInterface.OmniStateInvalidated();
-    SyncToTip(best_state_block);
+    if (best_state_block >= 0) {
+        SetOmniLastFullyParsedBlock(chain[best_state_block]);
+    } else {
+        SetOmniLastFullyParsedBlock(nullptr);
+    }
+    if (!SyncToTip(best_state_block)) {
+        return false;
+    }
+    return OmniLastFullyParsedBlock() == chain.Tip();
 }
 
-void COmniValidationInterface::SyncToTip(int loadedBlock)
+bool COmniValidationInterface::SyncToTip(int loadedBlock)
 {
     int nTimeBetweenProgressReports = gArgs.GetIntArg("-omniprogressfrequency", 30);  // seconds
     int64_t nNow = GetTime();
@@ -220,7 +228,9 @@ void COmniValidationInterface::SyncToTip(int loadedBlock)
     const CBlockIndex* pFirstBlock = chain[loadedBlock + 1];
     const CBlockIndex* pLastBlock = chain.Tip();
 
-    if (!pFirstBlock || !pLastBlock) return;
+    if (!pFirstBlock || !pLastBlock) {
+        return true;
+    }
 
     auto nFirstBlock = pFirstBlock->nHeight;
     auto nLastBlock = pLastBlock->nHeight;
@@ -240,13 +250,16 @@ void COmniValidationInterface::SyncToTip(int loadedBlock)
 
     for (nBlock = nFirstBlock; nBlock <= nLastBlock; ++nBlock)
     {
-        if (ShutdownRequested()) {
+        if (ShutdownRequested() || OmniConfirmedInputLookupFailed()) {
             PrintToLog("Shutdown requested, stop scan at block %d of %d\n", nBlock, nLastBlock);
             break;
         }
 
         const CBlockIndex* pblockindex = chain[nBlock];
-        if (!pblockindex) break;
+        if (!pblockindex) {
+            MarkOmniBlockParseStarted();
+            break;
+        }
 
         if (msc_debug_exo) {
             auto strBlockHash = pblockindex->GetBlockHash().GetHex();
@@ -260,28 +273,57 @@ void COmniValidationInterface::SyncToTip(int loadedBlock)
 
         unsigned int nTxNum = 0;
         unsigned int nTxsFoundInBlock = 0;
-        BeginProcessTx(pblockindex);
+        if (!BeginProcessTx(pblockindex)) {
+            MarkOmniBlockParseStarted();
+            break;
+        }
+        MarkOmniBlockParseStarted();
 
         if (!seedBlockFilterEnabled || !SkipBlock(nBlock)) {
+            BeginConfirmedBlockParse(pblockindex);
             CBlock block;
-            if (!node::ReadBlockFromDisk(block, pblockindex, Params().GetConsensus())) break;
+            if (!node::ReadBlockFromDisk(block, pblockindex, Params().GetConsensus())) {
+                EndConfirmedBlockParse();
+                break;
+            }
 
             for(const auto& tx : block.vtx) {
                 if (ProcessTransaction(view, *tx, nTxNum, pblockindex)) ++nTxsFoundInBlock;
                 ++nTxNum;
+                // Finish the current block on ordinary shutdown, matching
+                // historical catch-up. Stop only when a confirmed input
+                // could not be resolved: earlier transactions in this block
+                // have already mutated state, so EndProcessTx must not run.
+                if (OmniConfirmedInputLookupFailed()) {
+                    break;
+                }
             }
+        }
+
+        if (!seedBlockFilterEnabled || !SkipBlock(nBlock)) {
+            EndConfirmedBlockParse();
+        }
+        if (OmniConfirmedInputLookupFailed()) {
+            PrintToLog("Unresolved confirmed input while parsing block %d; not advancing Omni state for this block\n", nBlock);
+            break;
         }
 
         nTxsFoundTotal += nTxsFoundInBlock;
         nTxsTotal += nTxNum;
         EndProcessTx(pblockindex, nTxsFoundInBlock);
+        // SyncToTip does not call BlockCached. BoundCacheBelowTip trims only
+        // when the cache was built from the snapshot GetCoin reads, that
+        // snapshot's best block is active, and this block is a strict ancestor.
+        pCoinsCache->BoundCacheBelowTip(pblockindex);
     }
 
-    if (nBlock < nLastBlock) {
+    if (nBlock <= nLastBlock) {
         PrintToConsole("Scan stopped early at block %d of block %d\n", nBlock, nLastBlock);
+        return false;
     }
 
     PrintToConsole("%d new transactions processed, %d meta transactions found\n", nTxsTotal, nTxsFoundTotal);
+    return OmniLastFullyParsedBlock() == pLastBlock;
 }
 
 /**
@@ -304,20 +346,28 @@ void COmniValidationInterface::Init(const CBlockIndex* pindex, int loadedBlock)
     chain.SetTip(pindex);
     disconnectInitiated = false;
     UpdatedBlockTip(pindex, nullptr, true);
+    if (loadedBlock >= 0) {
+        SetOmniLastFullyParsedBlock(chain[loadedBlock]);
+    } else {
+        SetOmniLastFullyParsedBlock(nullptr);
+    }
     SyncToTip(loadedBlock);
 }
 
-void COmniValidationInterface::BeginProcessTx(const CBlockIndex* pindex)
+bool COmniValidationInterface::BeginProcessTx(const CBlockIndex* pindex)
 {
     if (disconnectInitiated) {
         chain.SetTip(pindex->pprev);
         disconnectInitiated = false;
-        RewindDBsState(pindex);
+        if (!RewindDBsState(pindex)) {
+            return false;
+        }
     }
 
     // handle any features that go live with this block
     CheckLiveActivations(pindex->nHeight);
     eraseExpiredCrowdsale(pindex);
+    return true;
 }
 
 // it performs cleanup and other functions
@@ -378,6 +428,10 @@ void COmniValidationInterface::EndProcessTx(const CBlockIndex* pindex, unsigned 
         MayAbortNode(msg);
     }
 
+    // The block's Omni mutations are done. Mark it finished before the
+    // periodic persist, which refuses incomplete state.
+    MarkOmniBlockParseFinished(pindex);
+
     if (checkpointValid && nBlockNow >= ConsensusParams().GENESIS_BLOCK) {
         // save out the state after this block
         if (IsPersistenceEnabled(nBlockNow)) {
@@ -422,11 +476,37 @@ void COmniValidationInterface::TransactionRemovedFromMempool(const CTransactionR
 
 void COmniValidationInterface::BlockConnected(const std::shared_ptr<const CBlock>& block, const CBlockIndex* pindex)
 {
+    // Regtest-only hook: leave Omni behind a confirmed Bitcoin block so
+    // catch-up after restart can be tested without gdb. Ignored on every
+    // other network. Startup SyncToTip still reparses the skipped height.
+    if (RegTest()) {
+        const int skipHeight = static_cast<int>(gArgs.GetIntArg("-omniunsafe_skipparseheight", -1));
+        if (skipHeight >= 0 && skipHeight == pindex->nHeight) {
+            PrintToLog("%s: skipping Omni parse of block %d (regtest hook)\n", __func__, skipHeight);
+            return;
+        }
+    }
+
+    if (OmniConfirmedInputLookupFailed()) {
+        PrintToLog("%s: refusing to parse block %d after an unresolved confirmed input\n",
+                   __func__, pindex->nHeight);
+        return;
+    }
+
     LOCK(cs_tally);
 
     processingBlock.store(true, std::memory_order_release);
 
-    BeginProcessTx(pindex);
+    if (!BeginProcessTx(pindex) || (pindex->pprev != nullptr && OmniLastFullyParsedBlock() != pindex->pprev)) {
+        // A pending disconnect must be rewound and caught up before this
+        // block is parsed. Leaving a gap would persist a tip over skipped blocks.
+        MarkOmniBlockParseStarted();
+        processingBlock.store(false, std::memory_order_release);
+        PrintToLog("%s: refusing to parse block %d because Omni catch-up did not reach its parent\n",
+                   __func__, pindex->nHeight);
+        return;
+    }
+    MarkOmniBlockParseStarted();
 
     chain.SetTip(pindex);
 
@@ -437,6 +517,7 @@ void COmniValidationInterface::BlockConnected(const std::shared_ptr<const CBlock
     unsigned int nNumMetaTxs = 0;
 
     CCoinsViewCacheOnly view;
+    BeginConfirmedBlockParse(pindex);
     for (auto& tx : block->vtx) {
         //! Omni Core: new confirmed transaction notification
         if (ProcessTransaction(view, *tx, nTxIdx, pindex)) {
@@ -444,7 +525,20 @@ void COmniValidationInterface::BlockConnected(const std::shared_ptr<const CBlock
             ++nNumMetaTxs;
         }
         ++nTxIdx;
+        // Ordinary shutdown finishes this block. An unresolved confirmed
+        // input stops here so EndProcessTx cannot advance Omni state.
+        if (OmniConfirmedInputLookupFailed()) {
+            EndConfirmedBlockParse();
+            if (pindex->pprev) {
+                chain.SetTip(pindex->pprev);
+            }
+            processingBlock.store(false, std::memory_order_release);
+            PrintToLog("%s: unresolved confirmed input while parsing block %d; not advancing Omni state for this block\n",
+                       __func__, pindex->nHeight);
+            return;
+        }
     }
+    EndConfirmedBlockParse();
 
     //! Omni Core: end of block connect notification
     if (nNumMetaTxs)
@@ -530,6 +624,11 @@ void COmniValidationInterface::BlockDisconnected(const std::shared_ptr<const CBl
 
     LOCK(cs_tally);
 
+    // Disconnect restores spent coins into cacheCoins. Those coins may be
+    // absent from the snapshot, so the cache is no longer a forward build
+    // from that snapshot and must not be trimmed until it is rebuilt.
+    pCoinsCache->MarkCacheInconsistent();
+
     for (auto i = 0u; i < block->vtx.size(); ++i) {
         auto& tx = block->vtx[i];
         txsToDelete.insert(tx->GetHash());
@@ -547,7 +646,11 @@ void COmniValidationInterface::BlockDisconnected(const std::shared_ptr<const CBl
         }
     }
 
+    // Tallies and LevelDB still contain this block until the next connect
+    // rewinds them. Do not move the persisted watermark back while that
+    // un-rewound state is still live.
     disconnectInitiated = true;
+    MarkOmniBlockParseStarted();
 
     if (!fAddressIndex) {
         return;

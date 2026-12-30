@@ -6,6 +6,8 @@
 
 #include <omnicore/persistence.h>
 
+#include <omnicore/omnicore.h>
+
 #include <omnicore/convert.h>
 #include <omnicore/dex.h>
 #include <omnicore/log.h>
@@ -518,6 +520,15 @@ bool IsPersistenceEnabled(int blockHeight)
  */
 int PersistInMemoryState(const CBlockIndex* pBlockIndex)
 {
+    LOCK(cs_tally);
+    // Persist only when in-memory state is exactly the state of one fully
+    // parsed block. A disconnect, a half-parsed block, or a watermark that
+    // does not name that block must not advance MP_persist.
+    if (pBlockIndex == nullptr || OmniStateIncomplete() || pBlockIndex != OmniLastFullyParsedBlock()) {
+        PrintToLog("PersistInMemoryState: refusing to persist Omni state that does not match a fully parsed block\n");
+        return -1;
+    }
+
     // write the new state as of the given block
     write_state_file(pBlockIndex, FILETYPE_BALANCES);
     write_state_file(pBlockIndex, FILETYPE_OFFERS);

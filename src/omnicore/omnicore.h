@@ -2,6 +2,7 @@
 #define BITCOIN_OMNICORE_OMNICORE_H
 
 class CTransaction;
+class CBlockIndex;
 
 #include <omnicore/log.h>
 #include <omnicore/tally.h>
@@ -189,6 +190,42 @@ bool ProcessTransaction(CCoinsViewCache& view, const CTransaction& tx, unsigned 
 
 /** Retrieve a coin for a giving input */
 bool GetCoin(const COutPoint& outpoint, Coin& coin);
+
+/** Active-chain block index for hash, or nullptr if missing or not active. */
+const CBlockIndex* OmniActiveChainBlockIndex(const uint256& hash);
+
+/**
+ * Load undo data for a confirmed block before Omni parses its transactions.
+ * Spent inputs can then be resolved from chain undo data when the Omni coins
+ * cache, Omni TXDB, and (optional) txindex cannot serve them.
+ */
+void BeginConfirmedBlockParse(const CBlockIndex* pindex);
+void EndConfirmedBlockParse();
+
+/** True after a confirmed Omni transaction's inputs could not be resolved. */
+bool OmniConfirmedInputLookupFailed();
+
+/**
+ * True while a confirmed block has started Omni processing and has not
+ * finished EndProcessTx, or after a confirmed input lookup failure.
+ * Incomplete state must not be persisted.
+ */
+bool OmniStateIncomplete();
+
+/** Record that Omni has begun mutating state for this confirmed block. */
+void MarkOmniBlockParseStarted();
+
+/** Record that this confirmed block finished Omni processing. */
+void MarkOmniBlockParseFinished(const CBlockIndex* pindex);
+
+/** Last block whose Omni processing completed, or nullptr before any block. */
+const CBlockIndex* OmniLastFullyParsedBlock();
+
+/** Set the last fully parsed block without marking the current parse complete. */
+void SetOmniLastFullyParsedBlock(const CBlockIndex* pindex);
+
+/** Clear fail-closed and incomplete-parse flags at the start of Omni init. */
+void ResetOmniParseState();
 
 /** Retrieve a transaction (from memory pool, or from disk, if possible) */
 bool GetTransaction(const uint256& hash, CTransactionRef& tx, int& blockHeight);
