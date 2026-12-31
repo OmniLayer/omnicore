@@ -144,4 +144,46 @@ BOOST_AUTO_TEST_CASE(nftdb_change_data_overlap_and_max_id)
     BOOST_CHECK_EQUAL("Bob", UITDb->GetNonFungibleTokenValue(52, maxId, NonFungibleStorage::RangeIndex));
 }
 
+BOOST_AUTO_TEST_CASE(nftdb_bigendian_range_order_and_all_properties_prefix)
+{
+    std::unique_ptr<CMPNonFungibleTokensDB> UITDb{new CMPNonFungibleTokensDB(gArgs.GetDataDirNet() / "OMNI_nftdb_order", true)};
+
+    // Create ranges crossing 1-byte and 2-byte boundaries: [1..255], [256..300], [301..1000].
+    // Little-endian key serialization would sort 256 (0x0001...) before 1 (0x0100...).
+    UITDb->CreateNonFungibleTokens(53, 255, "Alice", "a");
+    UITDb->CreateNonFungibleTokens(53, 45, "Bob", "b");
+    UITDb->CreateNonFungibleTokens(53, 700, "Alice", "c");
+    UITDb->CreateNonFungibleTokens(54, 10, "Alice", "d");
+    // Persist rollback ('H') records in the same DB so propertyId == 0 iteration exercises prefix bounding.
+    UITDb->WriteBlockCache(100, false);
+
+    auto ranges53 = UITDb->GetNonFungibleTokenRanges(53);
+    BOOST_REQUIRE_EQUAL(ranges53.size(), 3U);
+    BOOST_CHECK_EQUAL(ranges53[0].first, "Alice");
+    BOOST_CHECK_EQUAL(ranges53[0].second.first, 1);
+    BOOST_CHECK_EQUAL(ranges53[0].second.second, 255);
+    BOOST_CHECK_EQUAL(ranges53[1].first, "Bob");
+    BOOST_CHECK_EQUAL(ranges53[1].second.first, 256);
+    BOOST_CHECK_EQUAL(ranges53[1].second.second, 300);
+    BOOST_CHECK_EQUAL(ranges53[2].first, "Alice");
+    BOOST_CHECK_EQUAL(ranges53[2].second.first, 301);
+    BOOST_CHECK_EQUAL(ranges53[2].second.second, 1000);
+
+    auto aliceAll = UITDb->GetAddressNonFungibleTokens(0, "Alice");
+    BOOST_REQUIRE_EQUAL(aliceAll.size(), 2U);
+    BOOST_REQUIRE_EQUAL(aliceAll[53].size(), 2U);
+    BOOST_CHECK_EQUAL(aliceAll[53][0].first, 1);
+    BOOST_CHECK_EQUAL(aliceAll[53][0].second, 255);
+    BOOST_CHECK_EQUAL(aliceAll[53][1].first, 301);
+    BOOST_CHECK_EQUAL(aliceAll[53][1].second, 1000);
+    BOOST_REQUIRE_EQUAL(aliceAll[54].size(), 1U);
+    BOOST_CHECK_EQUAL(aliceAll[54][0].first, 1);
+    BOOST_CHECK_EQUAL(aliceAll[54][0].second, 10);
+
+    // Rollback using stored 'H' records must still undo block 100 cleanly.
+    UITDb->RollBackAboveBlock(100);
+    BOOST_CHECK(UITDb->GetNonFungibleTokenRanges(53).empty());
+    BOOST_CHECK(UITDb->GetAddressNonFungibleTokens(0, "Alice").empty());
+}
+
 BOOST_AUTO_TEST_SUITE_END()
