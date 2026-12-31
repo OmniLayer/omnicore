@@ -69,14 +69,14 @@ static std::vector<unsigned char> AddressToBytes(const std::string& address)
             return {};
         }
         // The rest of the symbols are converted witness program bytes.
-        addressBytes.reserve((dec.data.size() * 5) / 8);
-        addressBytes.push_back(mastercore::WITNESS_V0_BYTE - version);
-        if (ConvertBits<5, 8, false>([&](unsigned char c) { addressBytes.push_back(c); }, dec.data.begin() + 1, dec.data.end())) {
-            if (version == 0 && addressBytes.size() != 21 && addressBytes.size() != 33) {
+        std::vector<unsigned char> programBytes;
+        programBytes.reserve((dec.data.size() * 5) / 8);
+        if (ConvertBits<5, 8, false>([&](unsigned char c) { programBytes.push_back(c); }, dec.data.begin() + 1, dec.data.end())) {
+            if (version == 0 && programBytes.size() != 20 && programBytes.size() != 32) {
                 PrintToLog("ERROR: invalid Bech32 v0 address data size\n");
                 return {};
             }
-            if (version == 1 && addressBytes.size() != 33) {
+            if (version == 1 && programBytes.size() != 32) {
                 PrintToLog("ERROR: invalid Bech32 v1 address data size\n");
                 return {};
             }
@@ -84,6 +84,16 @@ static std::vector<unsigned char> AddressToBytes(const std::string& address)
             PrintToLog("ERROR: cannot convert Bech32 bytes\n");
             return {};
         }
+        // The version byte alone must identify the payload form on decode:
+        // a 32-byte witness v0 program (P2WSH) gets its own byte, distinct
+        // from the 20-byte P2WPKH byte, so the two can never be confused
+        // under Class B zero padding.
+        if (version == 0 && programBytes.size() == 32) {
+            addressBytes.push_back(mastercore::WITNESS_V0_SCRIPT_BYTE);
+        } else {
+            addressBytes.push_back(mastercore::WITNESS_V0_BYTE - version);
+        }
+        addressBytes.insert(addressBytes.end(), programBytes.begin(), programBytes.end());
     }
 
     return addressBytes;

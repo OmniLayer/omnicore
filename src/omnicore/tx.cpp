@@ -864,15 +864,14 @@ bool TrailingBytesAreZero(const unsigned char* packet, unsigned int packet_size,
  * bytes and decodes the legacy hash160 at offset 16. Trailing bytes are
  * ignored, including Class B packet padding.
  *
- * Where witness is active, an exact 49-byte packet with a witness version is
- * the 32-byte witness program. Class B carries both the 37-byte form and the
- * 49-byte witness form as 60 bytes. A longer packet whose bytes after offset
- * 37 are zero is the 37-byte form, including version 0xFF as P2WPKH. That
- * check runs before the witness form: Class B zero-fills the rest of the
- * packet, so a padded P2WPKH hash would otherwise be read as a 32-byte
- * program. A witness-version packet longer than 49 bytes is the witness form
- * only when the bytes after offset 49 are zero and the bytes after offset 37
- * are not all zero. Non-zero trailing bytes are rejected rather than applied
+ * Where witness is active, the version byte alone selects the form: 0xFF is
+ * the 20-byte P2WPKH hash (the 37-byte form, carried by Class B as 60
+ * zero-padded bytes), 0xFD is the 32-byte P2WSH program and 0xFE is the
+ * 32-byte P2TR program (the 49-byte form, carried by Class B as 60 bytes
+ * with zero padding after offset 49). A witness-program payload takes the
+ * 32-byte path unconditionally, even when its last 12 program bytes are
+ * zero, so it can never be misread as a padded P2WPKH payload. Non-zero
+ * trailing bytes beyond the selected form are rejected rather than applied
  * to the reference address.
  */
 bool DecodeVirtualReferenceAddress(const unsigned char* packet, unsigned int packet_size, int block, std::string& receiver)
@@ -904,7 +903,7 @@ bool DecodeVirtualReferenceAddress(const unsigned char* packet, unsigned int pac
         }
         uint256 hash;
         memcpy(&hash, &packet[17], 32);
-        if (address_version == WITNESS_V0_BYTE) {
+        if (address_version == WITNESS_V0_SCRIPT_BYTE) {
             if (!witness_v0) {
                 PrintToLog("DecodeVirtualReferenceAddress: bech32 is not activated at %d\n", block);
                 return false;
@@ -927,19 +926,21 @@ bool DecodeVirtualReferenceAddress(const unsigned char* packet, unsigned int pac
         return decode_legacy();
     }
 
-    const bool witness_version = address_version == WITNESS_V0_BYTE || address_version == WITNESS_V1_BYTE;
-    // An exact 49-byte packet stays the witness form even when the last 12
-    // program bytes are zero.
-    if (witness_version && packet_size == 49) {
+    // A payload carrying a witness-program version byte (P2WSH or P2TR)
+    // always takes the 32-byte witness path, regardless of trailing zero
+    // bytes: the version byte alone disambiguates it from the padded
+    // 37-byte form. Only zero padding may follow the 49-byte form.
+    const bool witness_program_version = address_version == WITNESS_V0_SCRIPT_BYTE || address_version == WITNESS_V1_BYTE;
+    if (witness_program_version) {
+        if (packet_size > 49 && !TrailingBytesAreZero(packet, packet_size, 49)) {
+            return false;
+        }
         return decode_witness();
     }
     // The 37-byte form, including version 0xFF as a P2WPKH hash, stays on the
     // legacy HashToAddress path. Class B carries it as 60 zero-padded bytes.
     if (TrailingBytesAreZero(packet, packet_size, 37)) {
         return decode_legacy();
-    }
-    if (witness_version && packet_size > 49 && TrailingBytesAreZero(packet, packet_size, 49)) {
-        return decode_witness();
     }
     return false;
 }

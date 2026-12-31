@@ -1,3 +1,4 @@
+#include <omnicore/createpayload.h>
 #include <omnicore/omnicore.h>
 #include <omnicore/parsing.h>
 #include <omnicore/rules.h>
@@ -52,7 +53,7 @@ std::vector<unsigned char> WitnessPayload(uint16_t type)
     payload[3] = static_cast<unsigned char>(type & 0xff);
     payload[7] = 1;
     payload[15] = 1;
-    payload[16] = WITNESS_V0_BYTE;
+    payload[16] = WITNESS_V0_SCRIPT_BYTE;
     for (int i = 0; i < 32; ++i) {
         payload[17 + i] = static_cast<unsigned char>(0xa0 + i);
     }
@@ -250,11 +251,21 @@ BOOST_AUTO_TEST_CASE(witness_active_p2tr_forms_and_rejections)
         BOOST_CHECK(!Interpret(short_form, 200, rejected_short));
         BOOST_CHECK(rejected_short.getReceiver().empty());
 
+        // Padded to 60 bytes, the same bytes are the 49-byte taproot form
+        // under Class B padding: the taproot version byte alone selects the
+        // 32-byte path, so this decodes as taproot (or not at all, when the
+        // resulting x-only key is invalid) -- never as a legacy address.
         auto zero_after_37 = short_form;
         zero_after_37.resize(60, 0);
-        CMPTransaction rejected_zero;
-        BOOST_CHECK(!Interpret(zero_after_37, 200, rejected_zero));
-        BOOST_CHECK(rejected_zero.getReceiver().empty());
+        const std::string padded_tr_expected = ExpectedTaproot(zero_after_37);
+        CMPTransaction padded_tr;
+        if (padded_tr_expected.empty()) {
+            BOOST_CHECK(!Interpret(zero_after_37, 200, padded_tr));
+            BOOST_CHECK(padded_tr.getReceiver().empty());
+        } else {
+            BOOST_CHECK(Interpret(zero_after_37, 200, padded_tr));
+            BOOST_CHECK_EQUAL(padded_tr.getReceiver(), padded_tr_expected);
+        }
     }
 }
 
@@ -345,6 +356,110 @@ BOOST_AUTO_TEST_CASE(witness_inactive_matches_v012_legacy_decode)
     }
 
     SelectParams(CBaseChainParams::REGTEST);
+}
+
+BOOST_AUTO_TEST_CASE(witness_active_p2wsh_zero_tail_is_not_padded_p2wpkh)
+{
+    // Dexx's ambiguity case: a P2WSH program ending in exactly 12 zero
+    // bytes, Class B padded to 60 bytes, must decode as the P2WSH address,
+    // not as a padded 20-byte P2WPKH payload.
+    for (uint16_t type : {uint16_t{185}, uint16_t{186}}) {
+        auto payload = WitnessPayload(type);
+        for (int i = 0; i < 12; ++i) {
+            payload[37 + i] = 0;
+        }
+        const std::string expected = ExpectedWitness(payload);
+        BOOST_REQUIRE(!expected.empty());
+
+        CMPTransaction exact;
+        BOOST_CHECK(Interpret(payload, 200, exact));
+        BOOST_CHECK_EQUAL(exact.getReceiver(), expected);
+        BOOST_CHECK(exact.getReceiver() != ExpectedLegacy(WITNESS_V0_BYTE, payload));
+
+        auto padded = payload;
+        padded.resize(60, 0);
+        CMPTransaction class_b;
+        BOOST_CHECK(Interpret(padded, 200, class_b));
+        BOOST_CHECK_EQUAL(class_b.getReceiver(), expected);
+        BOOST_CHECK(class_b.getReceiver() != ExpectedLegacy(WITNESS_V0_BYTE, padded));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(witness_active_taproot_zero_tail_class_b)
+{
+    // A taproot program whose last 12 bytes are zero, Class B padded to
+    // 60 bytes, still decodes via the 32-byte taproot path.
+    for (uint16_t type : {uint16_t{185}, uint16_t{186}}) {
+        std::vector<unsigned char> payload;
+        std::string expected;
+        for (int seed = 1; seed < 256 && expected.empty(); ++seed) {
+            payload.assign(49, 0);
+            payload[2] = static_cast<unsigned char>(type >> 8);
+            payload[3] = static_cast<unsigned char>(type & 0xff);
+            payload[7] = 1;
+            payload[15] = 1;
+            payload[16] = WITNESS_V1_BYTE;
+            for (int i = 0; i < 20; ++i) {
+                payload[17 + i] = static_cast<unsigned char>(seed + i);
+            }
+            expected = ExpectedTaproot(payload);
+        }
+        BOOST_REQUIRE(!expected.empty());
+
+        CMPTransaction exact;
+        BOOST_CHECK(Interpret(payload, 200, exact));
+        BOOST_CHECK_EQUAL(exact.getReceiver(), expected);
+
+        auto padded = payload;
+        padded.resize(60, 0);
+        CMPTransaction class_b;
+        BOOST_CHECK(Interpret(padded, 200, class_b));
+        BOOST_CHECK_EQUAL(class_b.getReceiver(), expected);
+        BOOST_CHECK(class_b.getReceiver() != ExpectedLegacy(WITNESS_V1_BYTE, padded));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(encode_decode_round_trip_witness_forms)
+{
+    uint160 key_hash;
+    unsigned char key_bytes[20];
+    for (int i = 0; i < 20; ++i) key_bytes[i] = static_cast<unsigned char>(0x11 + i);
+    memcpy(&key_hash, key_bytes, 20);
+    uint256 script_hash;
+    unsigned char script_bytes[32];
+    for (int i = 0; i < 32; ++i) script_bytes[i] = static_cast<unsigned char>(0x41 + i);
+    memcpy(&script_hash, script_bytes, 32);
+
+    const std::string p2wpkh = EncodeDestination(WitnessV0KeyHash(key_hash));
+    const std::string p2wsh = EncodeDestination(WitnessV0ScriptHash(script_hash));
+    const std::string p2tr = EncodeDestination(WitnessV1Taproot(FreshTaprootKey()));
+    BOOST_REQUIRE(!p2wpkh.empty());
+    BOOST_REQUIRE(!p2wsh.empty());
+    BOOST_REQUIRE(!p2tr.empty());
+
+    const std::vector<std::pair<std::string, unsigned char>> cases{
+        {p2wpkh, WITNESS_V0_BYTE},
+        {p2wsh, WITNESS_V0_SCRIPT_BYTE},
+        {p2tr, WITNESS_V1_BYTE},
+    };
+    for (const auto& [address, version_byte] : cases) {
+        for (int kind = 0; kind < 2; ++kind) {
+            const auto payload = kind == 0 ? CreatePayload_FreezeTokens(1, 1, address)
+                                           : CreatePayload_UnfreezeTokens(1, 1, address);
+            BOOST_REQUIRE(payload.size() == 37 || payload.size() == 49);
+            BOOST_CHECK_EQUAL(payload[16], version_byte);
+
+            CMPTransaction exact;
+            BOOST_CHECK(Interpret(payload, 200, exact));
+            BOOST_CHECK_EQUAL(exact.getReceiver(), address);
+
+            auto padded = payload;
+            padded.resize(60, 0);
+            CMPTransaction class_b;
+            BOOST_CHECK(Interpret(padded, 200, class_b));
+            BOOST_CHECK_EQUAL(class_b.getReceiver(), address);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
