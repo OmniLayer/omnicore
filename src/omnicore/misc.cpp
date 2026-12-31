@@ -130,6 +130,8 @@ UniValue getaddressdeltas(const JSONRPCRequest& request)
         },
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     if (!fAddressIndex) {
         throw JSONRPCError(RPC_MISC_ERROR, "Address index not enabled");
     }
@@ -251,6 +253,8 @@ UniValue getaddressbalance(const JSONRPCRequest& request)
         },
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     if (!fAddressIndex) {
         throw JSONRPCError(RPC_MISC_ERROR, "Address index not enabled");
     }
@@ -330,6 +334,8 @@ UniValue getaddressutxos(const JSONRPCRequest& request)
             + HelpExampleRpc("getaddressutxos", "{\"addresses\": [\"1AMHv5kQ2gG5mLUbhhpLErjuuhk1r53tJ2\"], \"chainInfo\": true}")
         },
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     if (!fAddressIndex) {
         throw JSONRPCError(RPC_MISC_ERROR, "Address index not enabled");
@@ -424,6 +430,8 @@ UniValue getaddressmempool(const JSONRPCRequest& request)
         },
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     if (!fAddressIndex) {
         throw JSONRPCError(RPC_MISC_ERROR, "Address index not enabled");
     }
@@ -496,6 +504,8 @@ UniValue getblockhashes(const JSONRPCRequest& request)
         },
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     if (!fAddressIndex) {
         throw JSONRPCError(RPC_MISC_ERROR, "Address index not enabled");
     }
@@ -567,6 +577,8 @@ UniValue getspentinfo(const JSONRPCRequest& request)
         },
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     if (!fAddressIndex) {
         throw JSONRPCError(RPC_MISC_ERROR, "Address index not enabled");
     }
@@ -624,6 +636,8 @@ UniValue getaddresstxids(const JSONRPCRequest& request)
             + HelpExampleRpc("getaddresstxids", "{\"addresses\": [\"1AMHv5kQ2gG5mLUbhhpLErjuuhk1r53tJ2\"], \"start\": 5000, \"end\": 5500}")
         },
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     if (!fAddressIndex) {
         throw JSONRPCError(RPC_MISC_ERROR, "Address index not enabled");
@@ -704,6 +718,8 @@ static UniValue clearmempool(const JSONRPCRequest& request)
         }
     ).Check(request);
 
+    EnsureNotProcessingBlock();
+
     auto& context = EnsureAnyNodeContext(request.context);
     if (auto& mempool = context.mempool) {
         mempool->clear();
@@ -736,6 +752,8 @@ static UniValue omni_encodeaddress(const JSONRPCRequest& request)
         }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     auto dest = DecodeDestination(request.params[0].get_str());
     if (!IsValidDestination(dest)) {
         throw JSONRPCError(RPC_MISC_ERROR, "Address is not valid");
@@ -764,6 +782,8 @@ static UniValue omni_decodeaddress(const JSONRPCRequest& request)
             + HelpExampleRpc("omni_decodeaddress", "o1q09vm5lfy0j5reeulh4x5752q25uqqvz34hufdl")
         }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     auto dest = DecodeOmniDestination(request.params[0].get_str());
     if (!IsValidDestination(dest)) {

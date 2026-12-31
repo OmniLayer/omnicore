@@ -3,13 +3,13 @@
 #include <omnicore/rpcvalues.h>
 #include <omnicore/rpcrequirements.h>
 #include <omnicore/omnicore.h>
+#include <omnicore/rpc.h>
 #include <omnicore/sp.h>
 #include <omnicore/tx.h>
 
 #include <rpc/server.h>
 #include <rpc/util.h>
 #include <util/strencodings.h>
-
 #include <univalue.h>
 
 #include <stdint.h>
@@ -32,6 +32,8 @@ static UniValue omni_createpayload_simplesend(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_simplesend", "1, \"100.0\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     int64_t amount = ParseAmount(request.params[1], isPropertyDivisible(propertyId));
@@ -57,6 +59,8 @@ static UniValue omni_createpayload_sendall(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint8_t ecosystem = ParseEcosystem(request.params[0]);
 
     std::vector<unsigned char> payload = CreatePayload_SendAll(ecosystem);
@@ -81,6 +85,8 @@ UniValue omni_createpayload_sendnonfungible(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_sendnonfungible", "70, 1, 1000")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     int64_t tokenStart = request.params[1].getInt<int64_t>(); // non-fungible tokens are indivisible only
@@ -114,6 +120,8 @@ static UniValue omni_createpayload_setnonfungibledata(const JSONRPCRequest& requ
             + HelpExampleRpc("omni_createpayload_setnonfungibledata", "70, 50, 60, true, \"string data\"")
         }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     uint64_t tokenStart = request.params[1].getInt<int64_t>();
@@ -154,6 +162,8 @@ static UniValue omni_createpayload_sendtomany(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_sendtomany", "1, '[{\"output\": 2, \"amount\": \"10.5\"}, {\"output\": 3, \"amount\": \"0.5\"}]'")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     std::vector<std::tuple<uint8_t, uint64_t>> outputValues;
@@ -199,6 +209,8 @@ static UniValue omni_createpayload_dexsell(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyIdForSale = ParsePropertyId(request.params[0]);
     uint8_t action = ParseDExAction(request.params[5]);
 
@@ -237,6 +249,8 @@ static UniValue omni_createpayload_dexaccept(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     int64_t amount = ParseAmount(request.params[1], isPropertyDivisible(propertyId));
 
@@ -263,6 +277,8 @@ static UniValue omni_createpayload_sto(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_sto", "3, \"5000\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     int64_t amount = ParseAmount(request.params[1], isPropertyDivisible(propertyId));
@@ -296,6 +312,8 @@ static UniValue omni_createpayload_issuancefixed(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_issuancefixed", "2, 1, 0, \"Companies\", \"Bitcoin Mining\", \"Quantum Miner\", \"\", \"\", \"1000000\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint8_t ecosystem = ParseEcosystem(request.params[0]);
     uint16_t type = ParsePropertyType(request.params[1]);
@@ -342,6 +360,8 @@ static UniValue omni_createpayload_issuancecrowdsale(const JSONRPCRequest& reque
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint8_t ecosystem = ParseEcosystem(request.params[0]);
     uint16_t type = ParsePropertyType(request.params[1]);
     uint32_t previousId = ParsePreviousPropertyId(request.params[2]);
@@ -387,6 +407,8 @@ static UniValue omni_createpayload_issuancemanaged(const JSONRPCRequest& request
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint8_t ecosystem = ParseEcosystem(request.params[0]);
     uint16_t type = ParseManagedPropertyType(request.params[1]);
     uint32_t previousId = ParsePreviousPropertyId(request.params[2]);
@@ -419,6 +441,8 @@ static UniValue omni_createpayload_closecrowdsale(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = ParsePropertyId(request.params[0]);
 
     std::vector<unsigned char> payload = CreatePayload_CloseCrowdsale(propertyId);
@@ -444,6 +468,8 @@ static UniValue omni_createpayload_grant(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_grant", "51, \"7000\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     int64_t amount = ParseAmount(request.params[1], isPropertyDivisible(propertyId));
@@ -473,6 +499,8 @@ static UniValue omni_createpayload_revoke(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     int64_t amount = ParseAmount(request.params[1], isPropertyDivisible(propertyId));
     std::string memo = (request.params.size() > 2) ? ParseText(request.params[2]): "";
@@ -497,6 +525,8 @@ static UniValue omni_createpayload_changeissuer(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_changeissuer", "3")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
 
@@ -524,6 +554,8 @@ static UniValue omni_createpayload_trade(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_trade", "31, \"250.0\", 1, \"10.0\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyIdForSale = ParsePropertyId(request.params[0]);
     int64_t amountForSale = ParseAmount(request.params[1], isPropertyDivisible(propertyIdForSale));
@@ -558,6 +590,8 @@ static UniValue omni_createpayload_canceltradesbyprice(const JSONRPCRequest& req
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyIdForSale = ParsePropertyId(request.params[0]);
     int64_t amountForSale = ParseAmount(request.params[1], isPropertyDivisible(propertyIdForSale));
     uint32_t propertyIdDesired = ParsePropertyId(request.params[2]);
@@ -587,6 +621,8 @@ static UniValue omni_createpayload_canceltradesbypair(const JSONRPCRequest& requ
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyIdForSale = ParsePropertyId(request.params[0]);
     uint32_t propertyIdDesired = ParsePropertyId(request.params[1]);
     RequireSameEcosystem(propertyIdForSale, propertyIdDesired);
@@ -613,6 +649,8 @@ static UniValue omni_createpayload_cancelalltrades(const JSONRPCRequest& request
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint8_t ecosystem = ParseEcosystem(request.params[0]);
 
     std::vector<unsigned char> payload = CreatePayload_MetaDExCancelEcosystem(ecosystem);
@@ -635,6 +673,8 @@ static UniValue omni_createpayload_enablefreezing(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_enablefreezing", "3")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
 
@@ -659,6 +699,8 @@ static UniValue omni_createpayload_disablefreezing(const JSONRPCRequest& request
            + HelpExampleRpc("omni_createpayload_disablefreezing", "3")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint32_t propertyId = ParsePropertyId(request.params[0]);
 
@@ -685,6 +727,8 @@ static UniValue omni_createpayload_freeze(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_freeze", "\"3HTHRxu3aSDV4deakjC7VmsiUp7c6dfbvs\", 1, \"100\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     std::string refAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
@@ -714,6 +758,8 @@ static UniValue omni_createpayload_unfreeze(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     std::string refAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
     int64_t amount = ParseAmount(request.params[2], isPropertyDivisible(propertyId));
@@ -739,6 +785,8 @@ static UniValue omni_createpayload_adddelegate(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = ParsePropertyId(request.params[0]);
 
     std::vector<unsigned char> payload = CreatePayload_AddDelegate(propertyId);
@@ -763,6 +811,8 @@ static UniValue omni_createpayload_removedelegate(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = ParsePropertyId(request.params[0]);
 
     std::vector<unsigned char> payload = CreatePayload_RemoveDelegate(propertyId);
@@ -785,6 +835,8 @@ static UniValue omni_createpayload_anydata(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createpayload_anydata", "\"646578782032303230\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     std::vector<unsigned char> data = ParseHexV(request.params[0], "data");
 

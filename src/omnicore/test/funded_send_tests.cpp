@@ -29,12 +29,21 @@ class FundedSendTestingSetup : public TestChain100Setup
 public:
     void ProccessAndSyncBlocks(const std::vector<CMutableTransaction>& txns)
     {
-        auto height = GetActiveChain().Height();
-        CreateAndProcessBlock(txns, GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
-        for (int i = 0; i < 100 && GetActiveChain().Height() != height + 1; i++) {
-            std::this_thread::sleep_for(1ms);
-        }
+        SyncWithValidationInterfaceQueue();
+
+        const auto height = GetActiveChain().Height();
+
+        const auto block = CreateAndProcessBlock(
+            txns,
+            GetScriptForRawPubKey(coinbaseKey.GetPubKey()));
+
+        SyncWithValidationInterfaceQueue();
+
+        BOOST_REQUIRE_EQUAL(GetActiveChain().Height(), height + 1);
+        BOOST_REQUIRE(GetActiveChain().Tip() != nullptr);
+        BOOST_REQUIRE(GetActiveChain().Tip()->GetBlockHash() == block.GetHash());
     }
+
     FundedSendTestingSetup()
     {
         m_wallet_loader = interfaces::MakeWalletLoader(*m_node.chain, *Assert(m_node.args));

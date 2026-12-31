@@ -14,6 +14,7 @@
 #include <sync.h>
 #include <uint256.h>
 #include <util/strencodings.h>
+#include <validationinterface.h>
 #include <wallet/rpc/util.h>
 #ifdef ENABLE_WALLET
 #include <wallet/wallet.h>
@@ -79,6 +80,8 @@ static UniValue omni_decodetransaction(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     std::vector<PrevTxsEntry> prevTxsParsed;
     CTransaction tx = ParseTransaction(request.params[0]);
 
@@ -118,6 +121,8 @@ static UniValue omni_createrawtx_opreturn(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     CMutableTransaction tx = ParseMutableTransaction(request.params[0]);
     std::vector<unsigned char> payload = ParseHexV(request.params[1], "payload");
 
@@ -156,6 +161,8 @@ static UniValue omni_createrawtx_multisig(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     CMutableTransaction tx = ParseMutableTransaction(request.params[0]);
     std::vector<unsigned char> payload = ParseHexV(request.params[1], "payload");
     std::string obfuscationSeed = ParseAddressOrEmpty(request.params[2]);
@@ -188,6 +195,8 @@ static UniValue omni_createrawtx_input(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     CMutableTransaction tx = ParseMutableTransaction(request.params[0]);
     uint256 txid = ParseHashV(request.params[1], "txid");
     uint32_t nOut = ParseOutputIndex(request.params[2]);
@@ -219,6 +228,8 @@ static UniValue omni_createrawtx_reference(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createrawtx_reference", "\"0100000001a7a9402ecd77f3c9f745793c9ec805bfa2e14b89877581c734c774864247e6f50400000000ffffffff03aa0a0000000000001976a9146d18edfe073d53f84dd491dae1379f8fb0dfe5d488ac5c0d0000000000004751210252ce4bdd3ce38b4ebbc5a6e1343608230da508ff12d23d85b58c964204c4cef3210294cc195fc096f87d0f813a337ae7e5f961b1c8a18f1f8604a909b3a5121f065b52aeaa0a0000000000001976a914946cb2e08075bcbaf157e47bcb67eb2b2339d24288ac00000000\", \"1CE8bBr1dYZRMnpmyYsFEoexa1YoPz2mfB\", 0.005")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     CMutableTransaction tx = ParseMutableTransaction(request.params[0]);
     std::string destination = ParseAddress(request.params[1]);
@@ -271,6 +282,8 @@ static UniValue omni_createrawtx_change(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_createrawtx_change", "\"0100000001b15ee60431ef57ec682790dec5a3c0d83a0c360633ea8308fbf6d5fc10a779670400000000ffffffff025c0d00000000000047512102f3e471222bb57a7d416c82bf81c627bfcd2bdc47f36e763ae69935bba4601ece21021580b888ff56feb27f17f08802ebed26258c23697d6a462d43fc13b565fda2dd52aeaa0a0000000000001976a914946cb2e08075bcbaf157e47bcb67eb2b2339d24288ac00000000\", [{\"txid\":\"6779a710fcd5f6fb0883ea3306360c3ad8c0a3c5de902768ec57ef3104e65eb1\",\"vout\":4,\"scriptPubKey\":\"76a9147b25205fd98d462880a3e5b0541235831ae959e588ac\",\"value\":0.00068257}], \"1CE8bBr1dYZRMnpmyYsFEoexa1YoPz2mfB\", 0.00003500, 1")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     CMutableTransaction tx = ParseMutableTransaction(request.params[0]);
     std::vector<PrevTxsEntry> prevTxsParsed = ParsePrevTxs(request.params[1]);

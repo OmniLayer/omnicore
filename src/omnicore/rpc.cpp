@@ -54,6 +54,7 @@
 #include <txmempool.h>
 #include <uint256.h>
 #include <util/strencodings.h>
+#include <validationinterface.h>
 #include <wallet/rpc/util.h>
 #ifdef ENABLE_WALLET
 #include <wallet/wallet.h>
@@ -110,8 +111,8 @@ void PopulateFailure(int error)
  */
 void EnsureNotProcessingBlock()
 {
-    while (IsProcessingBlock())
-        std::this_thread::yield();
+    AssertLockNotHeld(cs_tally);
+    SyncWithValidationInterfaceQueue();
 }
 
 void PropertyToJSON(const CMPSPInfo::Entry& sProperty, UniValue& property_obj)
@@ -512,6 +513,7 @@ static UniValue omni_getfeedistributions(const JSONRPCRequest& request)
     }.Check(request);
 
     EnsureNotProcessingBlock();
+
     uint32_t prop = ParsePropertyId(request.params[0]);
     RequireExistingProperty(prop);
 
@@ -575,12 +577,13 @@ static UniValue omni_getfeetrigger(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = 0;
     if (0 < request.params.size()) {
         propertyId = ParsePropertyId(request.params[0]);
     }
 
-    EnsureNotProcessingBlock();
     if (propertyId > 0) {
         RequireExistingProperty(propertyId);
     }
@@ -636,6 +639,8 @@ static UniValue omni_getfeeshare(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     std::string address;
     uint8_t ecosystem = 1;
     if (0 < request.params.size()) {
@@ -651,8 +656,6 @@ static UniValue omni_getfeeshare(const JSONRPCRequest& request)
 
     UniValue response(UniValue::VARR);
     bool addObj = false;
-
-    EnsureNotProcessingBlock();
 
     OwnerAddrType receiversSet;
     if (ecosystem == 1) {
@@ -711,12 +714,12 @@ static UniValue omni_getfeecache(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = 0;
     if (0 < request.params.size()) {
         propertyId = ParsePropertyId(request.params[0]);
     }
-
-    EnsureNotProcessingBlock();
 
     if (propertyId > 0) {
         RequireExistingProperty(propertyId);
@@ -872,6 +875,8 @@ static UniValue mscrpc(const JSONRPCRequest& request)
     if (2 < request.params.size()) extra3 = atoi(request.params[2].get_str());
 
     PrintToConsole("%s(extra=%d,extra2=%d,extra3=%d)\n", __FUNCTION__, extra, extra2, extra3);
+
+    EnsureNotProcessingBlock();
 
     bool bDivisible = isPropertyDivisible(extra2);
 
@@ -1041,10 +1046,11 @@ static UniValue omni_getbalance(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     std::string address = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
 
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
 
     UniValue balanceObj(UniValue::VOBJ);
@@ -1078,9 +1084,10 @@ static UniValue omni_getallbalancesforid(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = ParsePropertyId(request.params[0]);
 
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
 
     UniValue response(UniValue::VARR);
@@ -1139,8 +1146,9 @@ static UniValue omni_getallbalancesforaddress(const JSONRPCRequest& request)
        }
     }.Check(request);
 
-    std::string address = ParseAddress(request.params[0]);
+    EnsureNotProcessingBlock();
 
+    std::string address = ParseAddress(request.params[0]);
     UniValue response(UniValue::VARR);
 
     LOCK(cs_tally);
@@ -1226,6 +1234,8 @@ static UniValue omni_getwalletbalances(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_getwalletbalances", "")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     bool fIncludeWatchOnly = false;
     if (request.params.size() > 0) {
@@ -1344,6 +1354,8 @@ static UniValue omni_getwalletaddressbalances(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     bool fIncludeWatchOnly = false;
     if (request.params.size() > 0) {
         fIncludeWatchOnly = request.params[0].get_bool();
@@ -1430,9 +1442,9 @@ static UniValue omni_getproperty(const JSONRPCRequest& request)
        }
     }.Check(request);
 
-    uint32_t propertyId = ParsePropertyId(request.params[0]);
-
     EnsureNotProcessingBlock();
+
+    uint32_t propertyId = ParsePropertyId(request.params[0]);
     RequireExistingProperty(propertyId);
 
     CMPSPInfo::Entry sp;
@@ -1552,10 +1564,11 @@ static UniValue omni_getcrowdsale(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = ParsePropertyId(request.params[0]);
     bool showVerbose = (request.params.size() > 1) ? request.params[1].get_bool() : false;
 
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireCrowdsale(propertyId);
 
@@ -1681,6 +1694,8 @@ static UniValue omni_getactivecrowdsales(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     UniValue response(UniValue::VARR);
 
     LOCK(cs_tally);
@@ -1758,9 +1773,10 @@ static UniValue omni_getgrants(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint32_t propertyId = ParsePropertyId(request.params[0]);
 
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
 
@@ -1842,11 +1858,12 @@ static UniValue omni_getorderbook(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     bool filterDesired = (request.params.size() > 1);
     uint32_t propertyIdForSale = ParsePropertyId(request.params[0]);
     uint32_t propertyIdDesired = 0;
-
-    EnsureNotProcessingBlock();
+    
     RequireExistingProperty(propertyIdForSale);
 
     if (filterDesired) {
@@ -1940,11 +1957,12 @@ static UniValue omni_gettradehistoryforaddress(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     std::string address = ParseAddress(request.params[0]);
     uint64_t count = (request.params.size() > 1) ? request.params[1].getInt<int64_t>() : 10;
     uint32_t propertyId = 0;
 
-    EnsureNotProcessingBlock();
     if (request.params.size() > 2) {
         propertyId = ParsePropertyId(request.params[2]);
         RequireExistingProperty(propertyId);
@@ -2066,6 +2084,8 @@ static UniValue omni_getactivedexsells(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_getactivedexsells", "")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     std::string addressFilter;
 
@@ -2223,6 +2243,8 @@ static UniValue omni_listblockstransactions(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     int blockFirst = request.params[0].getInt<int>();
     int blockLast = request.params[1].getInt<int>();
 
@@ -2273,6 +2295,8 @@ static UniValue omni_gettransaction(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_gettransaction", "\"1075db55d416d3ca199f55b6084e2115b9345e16c5cf302fc80e9d5fbf5d48d\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     uint256 hash = ParseHashV(request.params[0], "txid");
 
@@ -2327,6 +2351,8 @@ static UniValue omni_listtransactions(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_listtransactions", "")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     // obtains parameters - default all wallet addresses & last 10 transactions
     std::string addressParam;
@@ -2412,6 +2438,8 @@ static UniValue omni_listpendingtransactions(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     std::string filterAddress;
     if (request.params.size() > 0) {
         filterAddress = ParseAddressOrEmpty(request.params[0]);
@@ -2465,6 +2493,8 @@ static UniValue omni_getinfo(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     UniValue infoResponse(UniValue::VOBJ);
 
     // provide the mastercore and bitcoin version
@@ -2474,7 +2504,6 @@ static UniValue omni_getinfo(const JSONRPCRequest& request)
     infoResponse.pushKV("bitcoincoreversion", BitcoinCoreVersion());
 
     // provide the current block details
-    EnsureNotProcessingBlock();
     int block = GetHeight();
     int64_t blockTime = GetLatestBlockTime();
 
@@ -2553,6 +2582,8 @@ static UniValue omni_getactivations(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_getactivations", "")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     UniValue response(UniValue::VOBJ);
 
@@ -2634,6 +2665,8 @@ static UniValue omni_getsto(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint256 hash = ParseHashV(request.params[0], "txid");
     std::string filterAddress;
     if (request.params.size() > 1) filterAddress = ParseAddressOrWildcard(request.params[1]);
@@ -2708,6 +2741,8 @@ static UniValue omni_gettrade(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint256 hash = ParseHashV(request.params[0], "txid");
 
 #ifdef ENABLE_WALLET
@@ -2741,6 +2776,8 @@ static UniValue omni_getcurrentconsensushash(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_getcurrentconsensushash", "")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     auto* pblockindex = GetActiveChain().Tip();
     uint256 blockHash = pblockindex->GetBlockHash();
@@ -2818,8 +2855,9 @@ static UniValue omni_getbalanceshash(const JSONRPCRequest& request)
         }
     }.Check(request);
 
-    uint32_t propertyId = ParsePropertyId(request.params[0]);
     EnsureNotProcessingBlock();
+
+    uint32_t propertyId = ParsePropertyId(request.params[0]);
     RequireExistingProperty(propertyId);
 
     auto* pblockindex = GetActiveChain().Tip();

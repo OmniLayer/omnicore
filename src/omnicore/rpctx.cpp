@@ -84,6 +84,8 @@ static UniValue omni_funded_send(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     std::string toAddress = ParseOmniAddress(request.params[1]);
@@ -92,7 +94,6 @@ static UniValue omni_funded_send(const JSONRPCRequest& request)
     std::string feeAddress = ParseOmniAddress(request.params[4]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireBalance(fromAddress, propertyId, amount);
 
@@ -134,6 +135,8 @@ static UniValue omni_funded_sendall(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_funded_sendall", "\"1DFa5bT6KMEr6ta29QJouainsjaNBsJQhH\", \"15cWrfuvMxyxGst2FisrQcvcpF48x6sXoH\", 1, \"15Jhzz4omEXEyFKbdcccJwuVPea5LqsKM1\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
@@ -182,6 +185,8 @@ static UniValue omni_sendrawtx(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_sendrawtx", "\"1MCHESTptvd2LnNp7wmr2sGTpRomteAkq8\", \"000000000000000100000000017d7840\", \"1EqTta1Rt8ixAA32DuC29oukbsSWU62qAV\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     std::string fromAddress = ParseAddress(request.params[0]);
     std::vector<unsigned char> data = ParseHexV(request.params[1], "raw transaction");
@@ -236,6 +241,8 @@ static UniValue omni_send(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     std::string toAddress = ParseOmniAddress(request.params[1]);
@@ -245,7 +252,6 @@ static UniValue omni_send(const JSONRPCRequest& request)
     int64_t referenceAmount = (request.params.size() > 5) ? ParseAmount(request.params[5], true): 0;
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireBalance(fromAddress, propertyId, amount);
     RequireSaneReferenceAmount(referenceAmount);
@@ -300,6 +306,8 @@ static UniValue omni_sendall(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     std::string toAddress = ParseOmniAddress(request.params[1]);
@@ -308,7 +316,6 @@ static UniValue omni_sendall(const JSONRPCRequest& request)
     int64_t referenceAmount = (request.params.size() > 4) ? ParseAmount(request.params[4], true): 0;
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireSaneReferenceAmount(referenceAmount);
 
     // create a payload for the transaction
@@ -363,6 +370,8 @@ static UniValue omni_sendnonfungible(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     if (!IsFeatureActivated(FEATURE_NFTS, GetHeight())) {
         throw JSONRPCError(RPC_INTERNAL_ERROR, "NFTs not activated");
     }
@@ -377,7 +386,6 @@ static UniValue omni_sendnonfungible(const JSONRPCRequest& request)
     int64_t referenceAmount = (request.params.size() > 6) ? ParseAmount(request.params[6], true): 0;
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireBalance(fromAddress, propertyId, uniqueTokenAmount);
     RequireNonFungibleTokenOwner(fromAddress, propertyId, tokenStart, tokenEnd);
@@ -433,6 +441,8 @@ static UniValue omni_setnonfungibledata(const JSONRPCRequest& request)
         }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     if (!IsFeatureActivated(FEATURE_NFTS, GetHeight())) {
         throw JSONRPCError(RPC_INTERNAL_ERROR, "NFTs not activated");
     }
@@ -443,7 +453,6 @@ static UniValue omni_setnonfungibledata(const JSONRPCRequest& request)
     bool issuer = request.params[3].isNum() ? (request.params[3].getInt<int>() != 0) : request.params[3].get_bool();
     std::string data = ParseText(request.params[4]);
 
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireNonFungibleProperty(propertyId);
     RequireSaneNonFungibleRange(tokenStart, tokenEnd);
@@ -515,6 +524,8 @@ static UniValue omni_sendtomany(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_sendtomany", "\"3M9qvHKtgARhqcMtM5cRT9VaiDJ5PSfQGY\", 1, '[{\"address\": \"37FaKponF7zqoMLUjEiko25pDiuVH5YLEa\", \"amount\": \"10.5\"}, {\"output\": \"1oQM6A7ZHpuuMZwJvTsLumUrut2GnFCok\", \"amount\": \"0.5\"}]'")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
@@ -588,7 +599,6 @@ static UniValue omni_sendtomany(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_TYPE_ERROR, "Error creating send-to-many payload");
     }
     // actual check with proper payload count
-    EnsureNotProcessingBlock();
     RequireBoundedStmReceiverNumber(payloadOutputCount + dummyOutputCount);
     RequireExistingProperty(propertyId);
     RequireBalance(fromAddress, propertyId, amountToSend);
@@ -667,6 +677,8 @@ static UniValue omni_senddexsell(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyIdForSale = ParsePropertyId(request.params[1]);
@@ -685,7 +697,6 @@ static UniValue omni_senddexsell(const JSONRPCRequest& request)
     }
 
     // perform checks
-    EnsureNotProcessingBlock();
     if (!IsFeatureActivated(FEATURE_FREEDEX, GetHeight())) {
         RequirePrimaryToken(propertyIdForSale);
     }
@@ -758,6 +769,8 @@ static UniValue omni_senddexaccept(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     std::string toAddress = ParseOmniAddress(request.params[1]);
@@ -766,7 +779,6 @@ static UniValue omni_senddexaccept(const JSONRPCRequest& request)
     bool override = (request.params.size() > 4) ? request.params[4].get_bool(): false;
 
     // perform checks
-    EnsureNotProcessingBlock();
     if (!IsFeatureActivated(FEATURE_FREEDEX, GetHeight())) {
         RequirePrimaryToken(propertyId);
     }
@@ -833,6 +845,8 @@ static UniValue omni_sendnewdexorder(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // parse parameters
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyIdForSale = ParsePropertyId(request.params[1]);
@@ -843,7 +857,6 @@ static UniValue omni_sendnewdexorder(const JSONRPCRequest& request)
     uint8_t action = CMPTransaction::NEW;
 
     // perform checks
-    EnsureNotProcessingBlock();
     if (!IsFeatureActivated(FEATURE_FREEDEX, GetHeight())) {
         RequirePrimaryToken(propertyIdForSale);
     }
@@ -903,6 +916,8 @@ static UniValue omni_sendupdatedexorder(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // parse parameters
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyIdForSale = ParsePropertyId(request.params[1]);
@@ -913,7 +928,6 @@ static UniValue omni_sendupdatedexorder(const JSONRPCRequest& request)
     uint8_t action = CMPTransaction::UPDATE;
 
     // perform checks
-    EnsureNotProcessingBlock();
     if (!IsFeatureActivated(FEATURE_FREEDEX, GetHeight())) {
         RequirePrimaryToken(propertyIdForSale);
     }
@@ -969,6 +983,8 @@ static UniValue omni_sendcanceldexorder(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // parse parameters
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyIdForSale = ParsePropertyId(request.params[1]);
@@ -979,7 +995,6 @@ static UniValue omni_sendcanceldexorder(const JSONRPCRequest& request)
     uint8_t action = CMPTransaction::CANCEL;
 
     // perform checks
-    EnsureNotProcessingBlock();
     if (!IsFeatureActivated(FEATURE_FREEDEX, GetHeight())) {
         RequirePrimaryToken(propertyIdForSale);
     }
@@ -1036,6 +1051,8 @@ static UniValue omni_senddexpay(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // Parameters
     std::string buyerAddress = ParseAddress(request.params[0]);
     std::string sellerAddress = ParseOmniAddress(request.params[1]);
@@ -1046,7 +1063,6 @@ static UniValue omni_senddexpay(const JSONRPCRequest& request)
     if (nAmount <= 0)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid amount for send");
 
-    EnsureNotProcessingBlock();
     if (!IsFeatureActivated(FEATURE_FREEDEX, GetHeight())) {
         RequirePrimaryToken(propertyId);
     }
@@ -1117,6 +1133,8 @@ static UniValue omni_sendissuancecrowdsale(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint8_t ecosystem = ParseEcosystem(request.params[1]);
@@ -1134,7 +1152,6 @@ static UniValue omni_sendissuancecrowdsale(const JSONRPCRequest& request)
     uint8_t issuerPercentage = ParseIssuerBonus(request.params[13]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequirePropertyName(name);
     RequireExistingProperty(propertyIdDesired);
     RequireSameEcosystem(ecosystem, propertyIdDesired);
@@ -1189,6 +1206,8 @@ static UniValue omni_sendissuancefixed(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_sendissuancefixed", "\"3Ck2kEGLJtZw9ENj2tameMCtS3HB7uRar3\", 2, 1, 0, \"Companies\", \"Bitcoin Mining\", \"Quantum Miner\", \"\", \"\", \"1000000\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
@@ -1255,6 +1274,8 @@ static UniValue omni_sendissuancemanaged(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint8_t ecosystem = ParseEcosystem(request.params[1]);
@@ -1267,7 +1288,6 @@ static UniValue omni_sendissuancemanaged(const JSONRPCRequest& request)
     std::string data = ParseText(request.params[8]);
 
     if (type == 5) {
-        EnsureNotProcessingBlock();
         if (!IsFeatureActivated(FEATURE_NFTS, GetHeight())) {
             throw JSONRPCError(RPC_INTERNAL_ERROR, "NFTs not activated");
         }
@@ -1325,6 +1345,8 @@ static UniValue omni_sendsto(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
@@ -1333,7 +1355,6 @@ static UniValue omni_sendsto(const JSONRPCRequest& request)
     uint32_t distributionPropertyId = (request.params.size() > 4) ? ParsePropertyId(request.params[4]) : propertyId;
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireBalance(fromAddress, propertyId, amount);
 
     // create a payload for the transaction
@@ -1383,6 +1404,8 @@ static UniValue omni_sendgrant(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     std::string toAddress = !ParseText(request.params[1]).empty() ? ParseOmniAddress(request.params[1]): "";
@@ -1391,7 +1414,6 @@ static UniValue omni_sendgrant(const JSONRPCRequest& request)
     std::string info = (request.params.size() > 4) ? ParseText(request.params[4]) : "";
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
     RequireSenderDelegateBeforeIssuer(propertyId, fromAddress);
@@ -1441,6 +1463,8 @@ static UniValue omni_sendrevoke(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
@@ -1448,7 +1472,6 @@ static UniValue omni_sendrevoke(const JSONRPCRequest& request)
     std::string memo = (request.params.size() > 3) ? ParseText(request.params[3]): "";
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
     RequireBalance(fromAddress, propertyId, amount);
@@ -1496,12 +1519,13 @@ static UniValue omni_sendclosecrowdsale(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireCrowdsale(propertyId);
     RequireActiveCrowdsale(propertyId);
@@ -1553,6 +1577,8 @@ static UniValue omni_sendtrade(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyIdForSale = ParsePropertyId(request.params[1]);
@@ -1561,7 +1587,6 @@ static UniValue omni_sendtrade(const JSONRPCRequest& request)
     int64_t amountDesired = ParseAmount(request.params[4], isPropertyDivisible(propertyIdDesired));
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyIdForSale);
     RequireExistingProperty(propertyIdDesired);
     RequireBalance(fromAddress, propertyIdForSale, amountForSale);
@@ -1615,6 +1640,8 @@ static UniValue omni_sendcanceltradesbyprice(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyIdForSale = ParsePropertyId(request.params[1]);
@@ -1623,7 +1650,6 @@ static UniValue omni_sendcanceltradesbyprice(const JSONRPCRequest& request)
     int64_t amountDesired = ParseAmount(request.params[4], isPropertyDivisible(propertyIdDesired));
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyIdForSale);
     RequireExistingProperty(propertyIdDesired);
     RequireSameEcosystem(propertyIdForSale, propertyIdDesired);
@@ -1675,13 +1701,14 @@ static UniValue omni_sendcanceltradesbypair(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyIdForSale = ParsePropertyId(request.params[1]);
     uint32_t propertyIdDesired = ParsePropertyId(request.params[2]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyIdForSale);
     RequireExistingProperty(propertyIdDesired);
     RequireSameEcosystem(propertyIdForSale, propertyIdDesired);
@@ -1731,6 +1758,8 @@ static UniValue omni_sendcancelalltrades(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_sendcancelalltrades", "\"3BydPiSLPP3DR5cf726hDQ89fpqWLxPKLR\", 1")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
@@ -1784,13 +1813,14 @@ static UniValue omni_sendchangeissuer(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     std::string toAddress = ParseOmniAddress(request.params[1]);
     uint32_t propertyId = ParsePropertyId(request.params[2]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireTokenIssuer(fromAddress, propertyId);
 
@@ -1837,12 +1867,13 @@ static UniValue omni_sendenablefreezing(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
     RequireTokenIssuer(fromAddress, propertyId);
@@ -1891,12 +1922,13 @@ static UniValue omni_senddisablefreezing(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
     RequireTokenIssuer(fromAddress, propertyId);
@@ -1947,6 +1979,8 @@ static UniValue omni_sendfreeze(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     std::string refAddress = ParseOmniAddress(request.params[1]);
@@ -1954,7 +1988,6 @@ static UniValue omni_sendfreeze(const JSONRPCRequest& request)
     int64_t amount = ParseAmount(request.params[3], isPropertyDivisible(propertyId));
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
     RequireSenderDelegateBeforeIssuer(propertyId, fromAddress);
@@ -2006,6 +2039,8 @@ static UniValue omni_sendunfreeze(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     std::string refAddress = ParseOmniAddress(request.params[1]);
@@ -2013,7 +2048,6 @@ static UniValue omni_sendunfreeze(const JSONRPCRequest& request)
     int64_t amount = ParseAmount(request.params[3], isPropertyDivisible(propertyId));
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
     RequireSenderDelegateBeforeIssuer(propertyId, fromAddress);
@@ -2063,13 +2097,14 @@ static UniValue omni_sendadddelegate(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
     std::string delegateAddress = ParseOmniAddress(request.params[2]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
     RequireTokenIssuer(fromAddress, propertyId);
@@ -2118,13 +2153,14 @@ static UniValue omni_sendremovedelegate(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint32_t propertyId = ParsePropertyId(request.params[1]);
     std::string delegateAddress = ParseOmniAddress(request.params[2]);
 
     // perform checks
-    EnsureNotProcessingBlock();
     RequireExistingProperty(propertyId);
     RequireManagedProperty(propertyId);
     RequireExistingDelegate(propertyId);
@@ -2174,6 +2210,8 @@ static UniValue omni_sendanydata(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_sendanydata", "\"3M9qvHKtgARhqcMtM5cRT9VaiDJ5PSfQGY\", \"646578782032303230\"")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     // obtain parameters
     std::string fromAddress = ParseAddress(request.params[0]);
@@ -2229,6 +2267,8 @@ static UniValue omni_sendactivation(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint16_t featureId = request.params[1].getInt<int>();
@@ -2279,6 +2319,8 @@ static UniValue omni_senddeactivation(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
     uint16_t featureId = request.params[1].getInt<int64_t>();
@@ -2328,6 +2370,8 @@ static UniValue omni_sendalert(const JSONRPCRequest& request)
            + HelpExampleRpc("omni_sendalert", "")
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     // obtain parameters & info
     std::string fromAddress = ParseAddress(request.params[0]);
@@ -2390,6 +2434,8 @@ static UniValue trade_MP(const JSONRPCRequest& request)
            " - sendcanceltradebypair_OMNI\n"
        }
     }.Check(request);
+
+    EnsureNotProcessingBlock();
 
     UniValue values(UniValue::VARR);
     uint8_t action = ParseMetaDExAction(request.params[5]);
