@@ -2296,6 +2296,8 @@ static UniValue omni_gettransaction(const JSONRPCRequest& request)
        }
     }.Check(request);
 
+    EnsureNotProcessingBlock();
+
     uint256 hash = ParseHashV(request.params[0], "txid");
 
 #ifdef ENABLE_WALLET
