@@ -48,15 +48,16 @@ std::vector<unsigned char> LegacyPayload(uint16_t type, unsigned char version)
 
 std::vector<unsigned char> WitnessPayload(uint16_t type)
 {
-    std::vector<unsigned char> payload(49, 0);
+    std::vector<unsigned char> payload(50, 0);
     payload[2] = static_cast<unsigned char>(type >> 8);
     payload[3] = static_cast<unsigned char>(type & 0xff);
     payload[7] = 1;
     payload[15] = 1;
-    payload[16] = WITNESS_V0_SCRIPT_BYTE;
+    payload[16] = WITNESS_V0_BYTE;
     for (int i = 0; i < 32; ++i) {
         payload[17 + i] = static_cast<unsigned char>(0xa0 + i);
     }
+    payload[49] = WITNESS_V0_PROGRAM_MARKER;
     return payload;
 }
 
@@ -439,15 +440,21 @@ BOOST_AUTO_TEST_CASE(encode_decode_round_trip_witness_forms)
 
     const std::vector<std::pair<std::string, unsigned char>> cases{
         {p2wpkh, WITNESS_V0_BYTE},
-        {p2wsh, WITNESS_V0_SCRIPT_BYTE},
+        {p2wsh, WITNESS_V0_BYTE},
         {p2tr, WITNESS_V1_BYTE},
     };
     for (const auto& [address, version_byte] : cases) {
         for (int kind = 0; kind < 2; ++kind) {
             const auto payload = kind == 0 ? CreatePayload_FreezeTokens(1, 1, address)
                                            : CreatePayload_UnfreezeTokens(1, 1, address);
-            BOOST_REQUIRE(payload.size() == 37 || payload.size() == 49);
+            BOOST_REQUIRE(payload.size() == 37 || payload.size() == 49 || payload.size() == 50);
             BOOST_CHECK_EQUAL(payload[16], version_byte);
+            if (address == p2wsh) {
+                // The P2WSH form is 50 bytes: the v0 version byte, the
+                // 32-byte program, and the form marker at offset 49.
+                BOOST_REQUIRE_EQUAL(payload.size(), 50);
+                BOOST_CHECK_EQUAL(payload[49], WITNESS_V0_PROGRAM_MARKER);
+            }
 
             CMPTransaction exact;
             BOOST_CHECK(Interpret(payload, 200, exact));
@@ -459,6 +466,56 @@ BOOST_AUTO_TEST_CASE(encode_decode_round_trip_witness_forms)
             BOOST_CHECK(Interpret(padded, 200, class_b));
             BOOST_CHECK_EQUAL(class_b.getReceiver(), address);
         }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(witness_v0_fd_byte_is_never_emitted_or_accepted)
+{
+    // 0xFD is the reserved witness version 2 byte in the descending
+    // allocation (0xFF = v0, 0xFE = v1): the encoder must not emit it for
+    // any address type, and the decoder must not accept it as a v0
+    // program-type marker.
+    uint160 key_hash;
+    unsigned char key_bytes[20];
+    for (int i = 0; i < 20; ++i) key_bytes[i] = static_cast<unsigned char>(0x21 + i);
+    memcpy(&key_hash, key_bytes, 20);
+    uint256 script_hash;
+    unsigned char script_bytes[32];
+    for (int i = 0; i < 32; ++i) script_bytes[i] = static_cast<unsigned char>(0x51 + i);
+    memcpy(&script_hash, script_bytes, 32);
+
+    const std::vector<std::string> addresses{
+        EncodeDestination(WitnessV0KeyHash(key_hash)),
+        EncodeDestination(WitnessV0ScriptHash(script_hash)),
+        EncodeDestination(WitnessV1Taproot(FreshTaprootKey())),
+    };
+    for (const auto& address : addresses) {
+        BOOST_REQUIRE(!address.empty());
+        for (int kind = 0; kind < 2; ++kind) {
+            const auto payload = kind == 0 ? CreatePayload_FreezeTokens(1, 1, address)
+                                           : CreatePayload_UnfreezeTokens(1, 1, address);
+            BOOST_REQUIRE(payload.size() > 16);
+            BOOST_CHECK(payload[16] != 0xFD);
+        }
+    }
+
+    for (uint16_t type : {uint16_t{185}, uint16_t{186}}) {
+        auto legacy_fd = LegacyPayload(type, 0xFD);
+        CMPTransaction legacy_tx;
+        BOOST_CHECK(!Interpret(legacy_fd, 200, legacy_tx));
+        BOOST_CHECK(legacy_tx.getReceiver().empty());
+
+        auto witness_fd = WitnessPayload(type);
+        witness_fd[16] = 0xFD;
+        CMPTransaction witness_tx;
+        BOOST_CHECK(!Interpret(witness_fd, 200, witness_tx));
+        BOOST_CHECK(witness_tx.getReceiver().empty());
+
+        auto padded_fd = witness_fd;
+        padded_fd.resize(60, 0);
+        CMPTransaction padded_tx;
+        BOOST_CHECK(!Interpret(padded_fd, 200, padded_tx));
+        BOOST_CHECK(padded_tx.getReceiver().empty());
     }
 }
 

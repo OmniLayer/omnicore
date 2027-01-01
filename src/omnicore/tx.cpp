@@ -864,15 +864,22 @@ bool TrailingBytesAreZero(const unsigned char* packet, unsigned int packet_size,
  * bytes and decodes the legacy hash160 at offset 16. Trailing bytes are
  * ignored, including Class B packet padding.
  *
- * Where witness is active, the version byte alone selects the form: 0xFF is
- * the 20-byte P2WPKH hash (the 37-byte form, carried by Class B as 60
- * zero-padded bytes), 0xFD is the 32-byte P2WSH program and 0xFE is the
- * 32-byte P2TR program (the 49-byte form, carried by Class B as 60 bytes
- * with zero padding after offset 49). A witness-program payload takes the
- * 32-byte path unconditionally, even when its last 12 program bytes are
- * zero, so it can never be misread as a padded P2WPKH payload. Non-zero
- * trailing bytes beyond the selected form are rejected rather than applied
- * to the reference address.
+ * Where witness is active, the version byte encodes the witness version
+ * only: 0xFF is witness v0 and 0xFE is the 32-byte P2TR program (the
+ * 49-byte form, carried by Class B as 60 bytes with zero padding after
+ * offset 49). Within v0, the 20-byte P2WPKH hash (the 37-byte form, carried
+ * by Class B as 60 zero-padded bytes) is told apart from the 32-byte P2WSH
+ * program by form, never by a version byte: the encoder appends
+ * WITNESS_V0_PROGRAM_MARKER right after the 32-byte program (offset 49,
+ * zero padding in the P2WPKH form), and a non-zero program tail
+ * (offsets 37..48) likewise proves the 32-byte form, since P2WPKH padding
+ * there is zero. A zero-tail P2WSH program therefore still takes the
+ * 32-byte path via its marker and can never be misread as a padded P2WPKH
+ * payload, while an unmarked all-zero tail stays on the legacy P2WPKH
+ * path, preserving legacy decode equivalence. 0xFD, the reserved witness
+ * version 2 byte, is neither emitted nor accepted. Non-zero trailing
+ * bytes beyond the selected form are rejected rather than applied to the
+ * reference address.
  */
 bool DecodeVirtualReferenceAddress(const unsigned char* packet, unsigned int packet_size, int block, std::string& receiver)
 {
@@ -903,14 +910,6 @@ bool DecodeVirtualReferenceAddress(const unsigned char* packet, unsigned int pac
         }
         uint256 hash;
         memcpy(&hash, &packet[17], 32);
-        if (address_version == WITNESS_V0_SCRIPT_BYTE) {
-            if (!witness_v0) {
-                PrintToLog("DecodeVirtualReferenceAddress: bech32 is not activated at %d\n", block);
-                return false;
-            }
-            receiver = EncodeDestination(WitnessV0ScriptHash(hash));
-            return !receiver.empty();
-        }
         if (address_version == WITNESS_V1_BYTE) {
             if (!witness_v1) {
                 PrintToLog("DecodeVirtualReferenceAddress: bech32m is not activated at %d\n", block);
@@ -922,20 +921,50 @@ bool DecodeVirtualReferenceAddress(const unsigned char* packet, unsigned int pac
         return false;
     };
 
+    auto decode_witness_v0_script = [&]() -> bool {
+        if (packet_size < 49) {
+            return false;
+        }
+        if (!witness_v0) {
+            PrintToLog("DecodeVirtualReferenceAddress: bech32 is not activated at %d\n", block);
+            return false;
+        }
+        uint256 hash;
+        memcpy(&hash, &packet[17], 32);
+        receiver = EncodeDestination(WitnessV0ScriptHash(hash));
+        return !receiver.empty();
+    };
+
     if (!witness_active) {
         return decode_legacy();
     }
 
-    // A payload carrying a witness-program version byte (P2WSH or P2TR)
-    // always takes the 32-byte witness path, regardless of trailing zero
-    // bytes: the version byte alone disambiguates it from the padded
-    // 37-byte form. Only zero padding may follow the 49-byte form.
-    const bool witness_program_version = address_version == WITNESS_V0_SCRIPT_BYTE || address_version == WITNESS_V1_BYTE;
-    if (witness_program_version) {
+    // A payload carrying the taproot version byte always takes the 32-byte
+    // witness path, regardless of trailing zero bytes. Only zero padding
+    // may follow the 49-byte form.
+    if (address_version == WITNESS_V1_BYTE) {
         if (packet_size > 49 && !TrailingBytesAreZero(packet, packet_size, 49)) {
             return false;
         }
         return decode_witness();
+    }
+    // Witness v0: the version byte is 0xFF for both v0 program types, so
+    // the form marker (offset 49) or a non-zero program tail selects the
+    // 32-byte P2WSH form; anything else with a zero tail is the legacy
+    // 37-byte P2WPKH form.
+    if (address_version == WITNESS_V0_BYTE && witness_v0) {
+        if (packet_size >= 50 && packet[49] == WITNESS_V0_PROGRAM_MARKER) {
+            if (packet_size > 50 && !TrailingBytesAreZero(packet, packet_size, 50)) {
+                return false;
+            }
+            return decode_witness_v0_script();
+        }
+        if (packet_size >= 49 && !TrailingBytesAreZero(packet, packet_size, 37)) {
+            if (packet_size > 49 && !TrailingBytesAreZero(packet, packet_size, 49)) {
+                return false;
+            }
+            return decode_witness_v0_script();
+        }
     }
     // The 37-byte form, including version 0xFF as a P2WPKH hash, stays on the
     // legacy HashToAddress path. Class B carries it as 60 zero-padded bytes.

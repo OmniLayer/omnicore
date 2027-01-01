@@ -84,16 +84,17 @@ static std::vector<unsigned char> AddressToBytes(const std::string& address)
             PrintToLog("ERROR: cannot convert Bech32 bytes\n");
             return {};
         }
-        // The version byte alone must identify the payload form on decode:
-        // a 32-byte witness v0 program (P2WSH) gets its own byte, distinct
-        // from the 20-byte P2WPKH byte, so the two can never be confused
-        // under Class B zero padding.
-        if (version == 0 && programBytes.size() == 32) {
-            addressBytes.push_back(mastercore::WITNESS_V0_SCRIPT_BYTE);
-        } else {
-            addressBytes.push_back(mastercore::WITNESS_V0_BYTE - version);
-        }
+        // The version byte encodes the witness version only (0xFF = v0,
+        // 0xFE = v1); it never identifies the program type. A 32-byte
+        // witness v0 program (P2WSH) is told apart from the 20-byte P2WPKH
+        // form by its length where the length survives, and by the form
+        // marker appended right after the program, which survives Class B
+        // zero padding even when the program's last 12 bytes are zero.
+        addressBytes.push_back(mastercore::WITNESS_V0_BYTE - version);
         addressBytes.insert(addressBytes.end(), programBytes.begin(), programBytes.end());
+        if (version == 0 && programBytes.size() == 32) {
+            addressBytes.push_back(mastercore::WITNESS_V0_PROGRAM_MARKER);
+        }
     }
 
     return addressBytes;

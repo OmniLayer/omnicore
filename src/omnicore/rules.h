@@ -53,11 +53,16 @@ const uint16_t FEATURE_NFTS = 20;
 //! Witness version bytes to not match base58 prefixes
 const uint8_t WITNESS_V0_BYTE = 0xFF;
 const uint8_t WITNESS_V1_BYTE = 0xFE;
-//! Distinct byte for a 32-byte witness v0 script hash (P2WSH) payload.
-//! 0xFD is the next unused value in the descending witness-byte allocation
-//! (0xFF = P2WPKH key hash, 0xFE = P2TR); it collides with no base58 prefix,
-//! so a P2WSH payload can no longer be mistaken for a padded P2WPKH payload.
-const uint8_t WITNESS_V0_SCRIPT_BYTE = 0xFD;
+//! Form marker for a 32-byte witness v0 script hash (P2WSH) payload.
+//! The address version byte encodes the witness VERSION only (0xFF = v0,
+//! 0xFE = v1); 0xFD stays reserved for a future witness version and is never
+//! emitted or accepted here. A P2WSH payload instead carries this marker as
+//! the first byte AFTER its 32-byte program (payload offset 49, the byte
+//! right after the program at offsets 17..48): that offset is zero padding
+//! in the 37-byte P2WPKH form, so the marker separates the two v0 forms
+//! without spending a version byte, including when the program's last 12
+//! bytes are zero and the packet is zero-padded (Class B).
+const uint8_t WITNESS_V0_PROGRAM_MARKER = 0x01;
 
 //! When (propertyTotalTokens / OMNI_FEE_THRESHOLD) is reached fee distribution will occur
 const int64_t OMNI_FEE_THRESHOLD = 100000; // 0.001%
