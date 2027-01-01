@@ -69,20 +69,31 @@ static std::vector<unsigned char> AddressToBytes(const std::string& address)
             return {};
         }
         // The rest of the symbols are converted witness program bytes.
-        addressBytes.reserve((dec.data.size() * 5) / 8);
-        addressBytes.push_back(mastercore::WITNESS_V0_BYTE - version);
-        if (ConvertBits<5, 8, false>([&](unsigned char c) { addressBytes.push_back(c); }, dec.data.begin() + 1, dec.data.end())) {
-            if (version == 0 && addressBytes.size() != 21 && addressBytes.size() != 33) {
+        std::vector<unsigned char> programBytes;
+        programBytes.reserve((dec.data.size() * 5) / 8);
+        if (ConvertBits<5, 8, false>([&](unsigned char c) { programBytes.push_back(c); }, dec.data.begin() + 1, dec.data.end())) {
+            if (version == 0 && programBytes.size() != 20 && programBytes.size() != 32) {
                 PrintToLog("ERROR: invalid Bech32 v0 address data size\n");
                 return {};
             }
-            if (version == 1 && addressBytes.size() != 33) {
+            if (version == 1 && programBytes.size() != 32) {
                 PrintToLog("ERROR: invalid Bech32 v1 address data size\n");
                 return {};
             }
         } else {
             PrintToLog("ERROR: cannot convert Bech32 bytes\n");
             return {};
+        }
+        // The version byte encodes the witness version only (0xFF = v0,
+        // 0xFE = v1); it never identifies the program type. A 32-byte
+        // witness v0 program (P2WSH) is told apart from the 20-byte P2WPKH
+        // form by its length where the length survives, and by the form
+        // marker appended right after the program, which survives Class B
+        // zero padding even when the program's last 12 bytes are zero.
+        addressBytes.push_back(mastercore::WITNESS_V0_BYTE - version);
+        addressBytes.insert(addressBytes.end(), programBytes.begin(), programBytes.end());
+        if (version == 0 && programBytes.size() == 32) {
+            addressBytes.push_back(mastercore::WITNESS_V0_PROGRAM_MARKER);
         }
     }
 

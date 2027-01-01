@@ -836,6 +836,145 @@ bool CMPTransaction::interpret_DisableFreezing()
     return true;
 }
 
+namespace {
+bool TrailingBytesAreZero(const unsigned char* packet, unsigned int packet_size, unsigned int from)
+{
+    if (packet_size < from) {
+        return false;
+    }
+    for (unsigned int i = from; i < packet_size; ++i) {
+        if (packet[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Decode the virtual-reference address used by freeze and unfreeze.
+ *
+ * The pre-set receiver is the Class B/C reference address. Packets of at
+ * least 37 bytes that fail to decode clear it and return false. Packets
+ * shorter than 37 bytes are rejected by interpret_FreezeTokens and
+ * interpret_UnfreezeTokens before this decoder runs, matching v0.12.0.1,
+ * which also leaves the pre-set receiver in place. Callers ignore the
+ * receiver when interpret_Transaction returns false.
+ *
+ * Where witness is inactive, v0.12.0.1 accepts any payload of at least 37
+ * bytes and decodes the legacy hash160 at offset 16. Trailing bytes are
+ * ignored, including Class B packet padding.
+ *
+ * Where witness is active, the version byte encodes the witness version
+ * only: 0xFF is witness v0 and 0xFE is the 32-byte P2TR program (the
+ * 49-byte form, carried by Class B as 60 bytes with zero padding after
+ * offset 49). Within v0, the 20-byte P2WPKH hash (the 37-byte form, carried
+ * by Class B as 60 zero-padded bytes) is told apart from the 32-byte P2WSH
+ * program by form, never by a version byte: the encoder appends
+ * WITNESS_V0_PROGRAM_MARKER right after the 32-byte program (offset 49,
+ * zero padding in the P2WPKH form), and a non-zero program tail
+ * (offsets 37..48) likewise proves the 32-byte form, since P2WPKH padding
+ * there is zero. A zero-tail P2WSH program therefore still takes the
+ * 32-byte path via its marker and can never be misread as a padded P2WPKH
+ * payload, while an unmarked all-zero tail stays on the legacy P2WPKH
+ * path, preserving legacy decode equivalence. 0xFD, the reserved witness
+ * version 2 byte, is neither emitted nor accepted. Non-zero trailing
+ * bytes beyond the selected form are rejected rather than applied to the
+ * reference address.
+ */
+bool DecodeVirtualReferenceAddress(const unsigned char* packet, unsigned int packet_size, int block, std::string& receiver)
+{
+    receiver.clear();
+    if (packet_size < 37) {
+        return false;
+    }
+
+    const unsigned char address_version = packet[16];
+    const bool witness_v0 = block >= ConsensusParams().WITNESS_V0_BLOCK;
+    const bool witness_v1 = block >= ConsensusParams().WITNESS_V1_BLOCK;
+    const bool witness_active = witness_v0 || witness_v1;
+
+    auto decode_legacy = [&]() -> bool {
+        if (address_version == WITNESS_V0_BYTE && !witness_v0) {
+            PrintToLog("DecodeVirtualReferenceAddress: bech32 is not activated at %d\n", block);
+            return false;
+        }
+        uint160 address_hash160;
+        memcpy(&address_hash160, &packet[17], 20);
+        receiver = HashToAddress(address_version, address_hash160);
+        return !receiver.empty();
+    };
+
+    auto decode_witness = [&]() -> bool {
+        if (packet_size < 49) {
+            return false;
+        }
+        uint256 hash;
+        memcpy(&hash, &packet[17], 32);
+        if (address_version == WITNESS_V1_BYTE) {
+            if (!witness_v1) {
+                PrintToLog("DecodeVirtualReferenceAddress: bech32m is not activated at %d\n", block);
+                return false;
+            }
+            receiver = EncodeDestination(WitnessV1Taproot(XOnlyPubKey{hash}));
+            return !receiver.empty();
+        }
+        return false;
+    };
+
+    auto decode_witness_v0_script = [&]() -> bool {
+        if (packet_size < 49) {
+            return false;
+        }
+        if (!witness_v0) {
+            PrintToLog("DecodeVirtualReferenceAddress: bech32 is not activated at %d\n", block);
+            return false;
+        }
+        uint256 hash;
+        memcpy(&hash, &packet[17], 32);
+        receiver = EncodeDestination(WitnessV0ScriptHash(hash));
+        return !receiver.empty();
+    };
+
+    if (!witness_active) {
+        return decode_legacy();
+    }
+
+    // A payload carrying the taproot version byte always takes the 32-byte
+    // witness path, regardless of trailing zero bytes. Only zero padding
+    // may follow the 49-byte form.
+    if (address_version == WITNESS_V1_BYTE) {
+        if (packet_size > 49 && !TrailingBytesAreZero(packet, packet_size, 49)) {
+            return false;
+        }
+        return decode_witness();
+    }
+    // Witness v0: the version byte is 0xFF for both v0 program types, so
+    // the form marker (offset 49) or a non-zero program tail selects the
+    // 32-byte P2WSH form; anything else with a zero tail is the legacy
+    // 37-byte P2WPKH form.
+    if (address_version == WITNESS_V0_BYTE && witness_v0) {
+        if (packet_size >= 50 && packet[49] == WITNESS_V0_PROGRAM_MARKER) {
+            if (packet_size > 50 && !TrailingBytesAreZero(packet, packet_size, 50)) {
+                return false;
+            }
+            return decode_witness_v0_script();
+        }
+        if (packet_size >= 49 && !TrailingBytesAreZero(packet, packet_size, 37)) {
+            if (packet_size > 49 && !TrailingBytesAreZero(packet, packet_size, 49)) {
+                return false;
+            }
+            return decode_witness_v0_script();
+        }
+    }
+    // The 37-byte form, including version 0xFF as a P2WPKH hash, stays on the
+    // legacy HashToAddress path. Class B carries it as 60 zero-padded bytes.
+    if (TrailingBytesAreZero(packet, packet_size, 37)) {
+        return decode_legacy();
+    }
+    return false;
+}
+} // namespace
+
 /** Tx 185 */
 bool CMPTransaction::interpret_FreezeTokens()
 {
@@ -853,43 +992,15 @@ bool CMPTransaction::interpret_FreezeTokens()
               With virtual reference transactions a hash160 in the payload sets the receiver.
               Reference outputs are ignored.
     **/
-    unsigned char address_version;
-    memcpy(&address_version, &pkt[16], 1);
-
-    if (pkt_size == 37) {
-        if (address_version == WITNESS_V0_BYTE && block < ConsensusParams().WITNESS_V0_BLOCK) {
-            PrintToLog("%s: bech32 is not activated at %d\n", __func__, block);
-            return false;
-        }
-        uint160 address_hash160;
-        memcpy(&address_hash160, &pkt[17], 20);
-        receiver = HashToAddress(address_version, address_hash160);
-    } else if (pkt_size == 49) {
-        uint256 hash;
-        memcpy(&hash, &pkt[17], 32);
-        if (address_version == WITNESS_V0_BYTE) {
-            if (block < ConsensusParams().WITNESS_V0_BLOCK) {
-                PrintToLog("%s: bech32 is not activated at %d\n", __func__, block);
-                return false;
-            }
-            receiver = EncodeDestination(WitnessV0ScriptHash(hash));
-        } else if (address_version == WITNESS_V1_BYTE) {
-            if (block < ConsensusParams().WITNESS_V1_BLOCK) {
-                PrintToLog("%s: bech32m is not activated at %d\n", __func__, block);
-                return false;
-            }
-            receiver = EncodeDestination(WitnessV1Taproot(XOnlyPubKey{hash}));
-        }
-    }
-
-    if (receiver.empty()) {
-        PrintToLog("%s: no address in version: %d\n", __func__, address_version);
+    if (!DecodeVirtualReferenceAddress(pkt, pkt_size, block, receiver)) {
+        PrintToLog("%s: no address in payload of size %u\n", __func__, pkt_size);
         return false;
     }
 
     CTxDestination recAddress = DecodeDestination(receiver);
     if (!IsValidDestination(recAddress)) {
         PrintToLog("%s: address is not valid: %s\n", __func__, receiver);
+        receiver.clear();
         return false;
     }
 
@@ -919,44 +1030,15 @@ bool CMPTransaction::interpret_UnfreezeTokens()
               With virtual reference transactions a hash160 in the payload sets the receiver.
               Reference outputs are ignored.
     **/
-    unsigned char address_version;
-    uint160 address_hash160;
-    memcpy(&address_version, &pkt[16], 1);
-
-    if (pkt_size == 37) {
-        if (address_version == WITNESS_V0_BYTE && block < ConsensusParams().WITNESS_V0_BLOCK) {
-            PrintToLog("%s: bech32 is not activated at %d\n", __func__, block);
-            return false;
-        }
-        uint160 address_hash160;
-        memcpy(&address_hash160, &pkt[17], 20);
-        receiver = HashToAddress(address_version, address_hash160);
-    } else if (pkt_size == 49) {
-        uint256 hash;
-        memcpy(&hash, &pkt[17], 32);
-        if (address_version == WITNESS_V0_BYTE) {
-            if (block < ConsensusParams().WITNESS_V0_BLOCK) {
-                PrintToLog("%s: bech32 is not activated at %d\n", __func__, block);
-                return false;
-            }
-            receiver = EncodeDestination(WitnessV0ScriptHash(hash));
-        } else if (address_version == WITNESS_V1_BYTE) {
-            if (block < ConsensusParams().WITNESS_V1_BLOCK) {
-                PrintToLog("%s: bech32m is not activated at %d\n", __func__, block);
-                return false;
-            }
-            receiver = EncodeDestination(WitnessV1Taproot(XOnlyPubKey{hash}));
-        }
-    }
-
-    if (receiver.empty()) {
-        PrintToLog("%s: no address in version: %d\n", __func__, address_version);
+    if (!DecodeVirtualReferenceAddress(pkt, pkt_size, block, receiver)) {
+        PrintToLog("%s: no address in payload of size %u\n", __func__, pkt_size);
         return false;
     }
 
     CTxDestination recAddress = DecodeDestination(receiver);
     if (!IsValidDestination(recAddress)) {
         PrintToLog("%s: address is not valid: %s\n", __func__, receiver);
+        receiver.clear();
         return false;
     }
 

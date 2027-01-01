@@ -12,6 +12,7 @@ OMNICORE_TEST_CPP = \
   omnicore/test/encoding_b_tests.cpp \
   omnicore/test/encoding_c_tests.cpp \
   omnicore/test/exodus_tests.cpp \
+  omnicore/test/freeze_unfreeze_receiver_tests.cpp \
   omnicore/test/iterator_tests.cpp \
   omnicore/test/lock_tests.cpp \
   omnicore/test/marker_tests.cpp \
