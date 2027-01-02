@@ -94,14 +94,11 @@ static bool rangeInt64(const rational_t& value)
 }
 
 // Used by CMPMetaDEx::displayUnitPrice
-static int64_t xToRoundUpInt64(const rational_t& value)
+static int128_t xToRoundUp(const rational_t& value)
 {
-    // for integer rounding up: ceil(num / denom) => 1 + (num - 1) / denom
-    int128_t result = int128_t(1) + (value.numerator() - int128_t(1)) / value.denominator();
-
-    assert(rangeInt64(result));
-
-    return result.convert_to<int64_t>();
+    const int128_t quotient = value.numerator() / value.denominator();
+    const int128_t remainder = value.numerator() % value.denominator();
+    return (remainder > 0) ? (quotient + int128_t(1)) : quotient;
 }
 
 std::string xToString(const dec_float& value)
@@ -357,8 +354,14 @@ std::string CMPMetaDEx::displayUnitPrice() const
      // we must always round up here - for example if the actual price required is 0.3333333344444
      // round: 0.33333333 - price is insufficient and thus won't result in a trade
      // round: 0.33333334 - price will be sufficient to result in a trade
-     std::string displayValue = FormatDivisibleMP(xToRoundUpInt64(tmpDisplayPrice));
-     return displayValue;
+     const int128_t rounded = xToRoundUp(tmpDisplayPrice);
+     if (rangeInt64(rounded)) {
+         return FormatDivisibleMP(rounded.convert_to<int64_t>());
+     }
+     const int128_t roundedAbs = (rounded < 0) ? -rounded : rounded;
+     const int128_t quotient = roundedAbs / COIN;
+     const int128_t remainder = roundedAbs % COIN;
+     return strprintf("%s%s.%08d", (rounded < 0 ? "-" : ""), xToString(quotient), remainder.convert_to<int64_t>());
 }
 
 /**
