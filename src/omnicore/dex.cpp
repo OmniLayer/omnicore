@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include <fstream>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -196,7 +197,9 @@ int DEx_offerCreate(const std::string& addressSeller, uint32_t propertyId, int64
     if (paymentWindow == 0) {
         return (DEX_ERROR_SELLOFFER -101);
     }
-    if (amountDesired == 0) {
+    // Reject zero and negative (wrapped uint64_t > INT64_MAX) desired amounts
+    // to match ConvertTo256's non-negative domain.
+    if (amountDesired <= 0) {
         return (DEX_ERROR_SELLOFFER -101);
     }
     if (DEx_getOffer(addressSeller, propertyId)) {
@@ -478,6 +481,10 @@ static int64_t calculateDExPurchase(const int64_t amountOffered, const int64_t a
  */
 int64_t calculateDExPurchase(const int64_t amountOffered, const int64_t amountDesired, const int64_t amountPaid)
 {
+    if (amountOffered <= 0 || amountDesired <= 0 || amountPaid <= 0) {
+        return 0;
+    }
+
     // conversion
     arith_uint256 amountOffered256 = ConvertTo256(amountOffered);
     arith_uint256 amountDesired256 = ConvertTo256(amountDesired);
@@ -485,6 +492,12 @@ int64_t calculateDExPurchase(const int64_t amountOffered, const int64_t amountDe
 
     // actual calculation; round up
     arith_uint256 amountPurchased256 = DivideAndRoundUp((amountPaid256 * amountOffered256), amountDesired256);
+
+    // clamp before ConvertTo64 to avoid assert(number <= INT64_MAX) on overpayment;
+    // DEx_payment clamps further to the accept's remaining amount.
+    if (amountPurchased256 > uint256_const::max_int64) {
+        return std::numeric_limits<int64_t>::max();
+    }
 
     // convert back to int64_t
     return ConvertTo64(amountPurchased256);
@@ -536,9 +549,9 @@ int DEx_payment(const uint256& txid, unsigned int vout, const std::string& addre
     const int64_t amountDesired = p_accept->getBTCDesiredOriginal();
     const int64_t amountOffered = p_accept->getOfferAmountOriginal();
 
-    // divide by 0 protection
-    if (0 == amountDesired) {
-        if (msc_debug_dex) PrintToLog("%s: ERROR: desired amount of accept order is zero", __func__);
+    // divide by 0 and negative amount protection (ConvertTo256 asserts >= 0)
+    if (amountDesired <= 0) {
+        if (msc_debug_dex) PrintToLog("%s: ERROR: desired amount of accept order is zero or negative", __func__);
 
         return (DEX_ERROR_PAYMENT -2);
     }
