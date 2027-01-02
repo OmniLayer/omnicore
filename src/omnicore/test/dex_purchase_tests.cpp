@@ -120,6 +120,21 @@ BOOST_AUTO_TEST_CASE(dex_offer_and_payment_bounds)
         BOOST_CHECK(!DEx_offerExists(seller, OMNI_PROPERTY_MSC));
     }
     BOOST_CHECK_EQUAL(GetTokenBalance(seller, OMNI_PROPERTY_MSC, BALANCE), 1000);
+    // Before FEATURE_DEXMATH, amountDesired == 0 is still rejected, while
+    // wrapped negative amountDesired preserves historical legacy acceptance.
+    const int oldDexMathBlock = ConsensusParams().DEXMATH_FEATURE_BLOCK;
+    MutableConsensusParams().DEXMATH_FEATURE_BLOCK = TEST_BLOCK + 100;
+    BOOST_REQUIRE(!IsFeatureActivated(FEATURE_DEXMATH, TEST_BLOCK));
+    BOOST_CHECK_EQUAL(
+        DEx_offerCreate(seller, OMNI_PROPERTY_MSC, 100, TEST_BLOCK, 0, 1, 10, uint256()),
+        (DEX_ERROR_SELLOFFER - 101));
+    BOOST_CHECK_EQUAL(
+        DEx_offerCreate(seller, OMNI_PROPERTY_MSC, 100, TEST_BLOCK, -1, 1, 10, uint256()),
+        0);
+    BOOST_CHECK(DEx_offerExists(seller, OMNI_PROPERTY_MSC));
+    BOOST_CHECK_EQUAL(DEx_offerDestroy(seller, OMNI_PROPERTY_MSC), 0);
+    MutableConsensusParams().DEXMATH_FEATURE_BLOCK = oldDexMathBlock;
+
     BOOST_REQUIRE(update_tally_map(seller, OMNI_PROPERTY_MSC, -1000, BALANCE));
 
     // Zero or negative BTC_desired_original must return DEX_ERROR_PAYMENT -2

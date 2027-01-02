@@ -197,9 +197,10 @@ int DEx_offerCreate(const std::string& addressSeller, uint32_t propertyId, int64
     if (paymentWindow == 0) {
         return (DEX_ERROR_SELLOFFER -101);
     }
-    // Reject zero and negative (wrapped uint64_t > INT64_MAX) desired amounts
-    // to match ConvertTo256's non-negative domain.
-    if (amountDesired <= 0) {
+    // Before FEATURE_DEXMATH, legacy floating-point math did not reject
+    // negative (wrapped uint64_t > INT64_MAX) desired amounts. After
+    // FEATURE_DEXMATH, reject them to match ConvertTo256's non-negative domain.
+    if (amountDesired == 0 || (IsFeatureActivated(FEATURE_DEXMATH, block) && amountDesired < 0)) {
         return (DEX_ERROR_SELLOFFER -101);
     }
     if (DEx_getOffer(addressSeller, propertyId)) {
@@ -549,9 +550,9 @@ int DEx_payment(const uint256& txid, unsigned int vout, const std::string& addre
     const int64_t amountDesired = p_accept->getBTCDesiredOriginal();
     const int64_t amountOffered = p_accept->getOfferAmountOriginal();
 
-    // divide by 0 and negative amount protection (ConvertTo256 asserts >= 0)
-    if (amountDesired <= 0) {
-        if (msc_debug_dex) PrintToLog("%s: ERROR: desired amount of accept order is zero or negative", __func__);
+    // divide by 0 and post-FEATURE_DEXMATH negative amount protection (ConvertTo256 asserts >= 0)
+    if (amountDesired == 0 || (IsFeatureActivated(FEATURE_DEXMATH, block) && amountDesired < 0)) {
+        if (msc_debug_dex) PrintToLog("%s: ERROR: desired amount of accept order is zero or invalid", __func__);
 
         return (DEX_ERROR_PAYMENT -2);
     }
