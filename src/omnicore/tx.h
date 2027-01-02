@@ -335,12 +335,15 @@ public:
         txid = t;
         block = b;
         tx_idx = idx;
-        pkt_size = size < sizeof (pkt) ? size : sizeof (pkt);
+        pkt_size = (p && size > 0) ? (size < sizeof(pkt) - 1 ? size : sizeof(pkt) - 1) : 0;
         nValue = n;
         nNewValue = n;
         encodingClass = encodingClassIn;
         tx_fee_paid = txf;
-        memcpy(&pkt, p, pkt_size);
+        if (pkt_size > 0) {
+            memcpy(&pkt, p, pkt_size);
+        }
+        memset(pkt + pkt_size, 0, sizeof(pkt) - pkt_size);
     }
 
     /** Parses the packet or payload. */

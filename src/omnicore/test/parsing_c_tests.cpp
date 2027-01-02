@@ -469,4 +469,100 @@ BOOST_AUTO_TEST_CASE(sendtomany_total_overflow_no_wrap)
     BOOST_CHECK(metaTx.getAmount() > static_cast<uint64_t>(MAX_INT_8_BYTES));
 }
 
+BOOST_AUTO_TEST_CASE(bounded_string_decoding_and_pkt_clamp)
+{
+    const std::string addr{"1NNQKWM8mC35pBNPxV1noWFZEw7A5X6zXz"};
+    const unsigned int maxPayloadLen = 1 + MAX_PACKETS * PACKET_SIZE;
+
+    // Oversized Set() must clamp to sizeof(pkt) - 1 and preserve NUL sentinel.
+    std::vector<unsigned char> fullBuf(maxPayloadLen, 'A');
+    fullBuf[0] = 0x00; fullBuf[1] = 0x00;
+    fullBuf[2] = 0x00; fullBuf[3] = 50; // Tx 50 (CreatePropertyFixed)
+    CMPTransaction clampedTx;
+    clampedTx.Set(addr, addr, 0, uint256(), 500000, 0, fullBuf.data(), fullBuf.size(), 0, 0);
+    BOOST_CHECK_EQUAL(clampedTx.getPayloadSize(), static_cast<int>(maxPayloadLen - 1));
+    BOOST_CHECK(!clampedTx.interpret_Transaction());
+
+    // Non-NUL max-length payloads for Tx 50, 51, 54 must be cleanly rejected.
+    for (uint16_t txType : {uint16_t{50}, uint16_t{51}, uint16_t{54}}) {
+        std::vector<unsigned char> p(maxPayloadLen - 1, 'X');
+        p[0] = 0x00; p[1] = 0x00;
+        p[2] = static_cast<unsigned char>(txType >> 8);
+        p[3] = static_cast<unsigned char>(txType & 0xFF);
+        CMPTransaction tx;
+        tx.Set(addr, addr, 0, uint256(), 500000, 0, p.data(), p.size(), 0, 0);
+        BOOST_CHECK(!tx.interpret_Transaction());
+    }
+
+    // Optional-string payloads (Tx 55, 201, 65535) without NUL must stay bounded and valid.
+    const std::string expectedMax(SP_STRING_FIELD_LEN - 1, 'Y');
+    for (uint16_t txType : {uint16_t{55}, uint16_t{201}, uint16_t{65535}}) {
+        std::vector<unsigned char> p(maxPayloadLen - 1, 'Y');
+        p[0] = 0x00; p[1] = 0x00;
+        p[2] = static_cast<unsigned char>(txType >> 8);
+        p[3] = static_cast<unsigned char>(txType & 0xFF);
+        CMPTransaction tx;
+        tx.Set(addr, addr, 0, uint256(), 500000, 0, p.data(), p.size(), 0, 0);
+        BOOST_CHECK(tx.interpret_Transaction());
+        if (txType == 65535) {
+            BOOST_CHECK_EQUAL(tx.getAlertMessage(), expectedMax);
+        } else {
+            BOOST_CHECK_EQUAL(tx.getNonFungibleData(), expectedMax);
+        }
+    }
+
+    // Short unterminated and NUL-terminated optional strings must decode their exact values.
+    {
+        // Tx 55 (GrantTokens): 16-byte header + optional data
+        std::vector<unsigned char> p(16 + 10, 'G');
+        p[0] = 0x00; p[1] = 0x00; p[2] = 0x00; p[3] = 55;
+        CMPTransaction txShort;
+        txShort.Set(addr, addr, 0, uint256(), 500000, 0, p.data(), p.size(), 0, 0);
+        BOOST_CHECK(txShort.interpret_Transaction());
+        BOOST_CHECK_EQUAL(txShort.getNonFungibleData(), std::string(10, 'G'));
+
+        std::vector<unsigned char> pNul(16 + 7, 0);
+        pNul[0] = 0x00; pNul[1] = 0x00; pNul[2] = 0x00; pNul[3] = 55;
+        memcpy(pNul.data() + 16, "abc\0XYZ", 7);
+        CMPTransaction txNul;
+        txNul.Set(addr, addr, 0, uint256(), 500000, 0, pNul.data(), pNul.size(), 0, 0);
+        BOOST_CHECK(txNul.interpret_Transaction());
+        BOOST_CHECK_EQUAL(txNul.getNonFungibleData(), "abc");
+    }
+    {
+        // Tx 201 (NonFungibleData): 25-byte header + optional data
+        std::vector<unsigned char> p(25 + 10, 'N');
+        p[0] = 0x00; p[1] = 0x00; p[2] = 0x00; p[3] = 201;
+        CMPTransaction txShort;
+        txShort.Set(addr, addr, 0, uint256(), 500000, 0, p.data(), p.size(), 0, 0);
+        BOOST_CHECK(txShort.interpret_Transaction());
+        BOOST_CHECK_EQUAL(txShort.getNonFungibleData(), std::string(10, 'N'));
+
+        std::vector<unsigned char> pNul(25 + 8, 0);
+        pNul[0] = 0x00; pNul[1] = 0x00; pNul[2] = 0x00; pNul[3] = 201;
+        memcpy(pNul.data() + 25, "nft\0TAIL", 8);
+        CMPTransaction txNul;
+        txNul.Set(addr, addr, 0, uint256(), 500000, 0, pNul.data(), pNul.size(), 0, 0);
+        BOOST_CHECK(txNul.interpret_Transaction());
+        BOOST_CHECK_EQUAL(txNul.getNonFungibleData(), "nft");
+    }
+    {
+        // Tx 65535 (Alert): 10-byte header + optional alert text
+        std::vector<unsigned char> p(10 + 10, 'A');
+        p[0] = 0x00; p[1] = 0x00; p[2] = 0xFF; p[3] = 0xFF;
+        CMPTransaction txShort;
+        txShort.Set(addr, addr, 0, uint256(), 500000, 0, p.data(), p.size(), 0, 0);
+        BOOST_CHECK(txShort.interpret_Transaction());
+        BOOST_CHECK_EQUAL(txShort.getAlertMessage(), std::string(10, 'A'));
+
+        std::vector<unsigned char> pNul(10 + 8, 0);
+        pNul[0] = 0x00; pNul[1] = 0x00; pNul[2] = 0xFF; pNul[3] = 0xFF;
+        memcpy(pNul.data() + 10, "alrt\0END", 8);
+        CMPTransaction txNul;
+        txNul.Set(addr, addr, 0, uint256(), 500000, 0, pNul.data(), pNul.size(), 0, 0);
+        BOOST_CHECK(txNul.interpret_Transaction());
+        BOOST_CHECK_EQUAL(txNul.getAlertMessage(), "alrt");
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
