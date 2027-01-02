@@ -1611,7 +1611,7 @@ int CMPTransaction::logicMath_SendNonFungible()
         return (PKT_ERROR_NFT -29);
     }
 
-    int64_t nBalance = GetAvailableTokenBalance(sender, property);
+    int64_t nBalance = GetTokenBalance(sender, property, BALANCE);
     if (nBalance < amount) {
         PrintToLog("%s(): rejected: sender %s has insufficient balance of property %d [%s < %s]\n",
                 __func__,

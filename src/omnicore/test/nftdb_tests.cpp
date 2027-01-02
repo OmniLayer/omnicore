@@ -1,5 +1,12 @@
-#include <omnicore/omnicore.h>
+#include <omnicore/createpayload.h>
+#include <omnicore/dbspinfo.h>
 #include <omnicore/nftdb.h>
+#include <omnicore/omnicore.h>
+#include <omnicore/pending.h>
+#include <omnicore/rules.h>
+#include <omnicore/sp.h>
+#include <omnicore/tx.h>
+#include <omnicore/validationinterface.h>
 
 #include <stdint.h>
 #include <string>
@@ -184,6 +191,63 @@ BOOST_AUTO_TEST_CASE(nftdb_bigendian_range_order_and_all_properties_prefix)
     UITDb->RollBackAboveBlock(100);
     BOOST_CHECK(UITDb->GetNonFungibleTokenRanges(53).empty());
     BOOST_CHECK(UITDb->GetAddressNonFungibleTokens(0, "Alice").empty());
+}
+
+BOOST_AUTO_TEST_CASE(send_nonfungible_ignores_pending_balance)
+{
+    const int oldNftBlock = ConsensusParams().MSC_NONFUNGIBLE_BLOCK;
+    const bool createdVi = !omniValidationInterface;
+    if (createdVi) {
+        omniValidationInterface = std::make_shared<COmniValidationInterface>();
+    }
+    CMPSPInfo* oldSpInfo = pDbSpInfo;
+    CMPNonFungibleTokensDB* oldNftDb = pDbNFT;
+    pDbSpInfo = new CMPSPInfo(gArgs.GetDataDirNet() / "OMNI_spinfo_nft_pending_test", true);
+    pDbNFT = new CMPNonFungibleTokensDB(gArgs.GetDataDirNet() / "OMNI_nftdb_pending_test", true);
+    MutableConsensusParams().MSC_NONFUNGIBLE_BLOCK = 0;
+
+    const std::string sender{"1AuthorSendNftConfirmedBalanceTest"};
+    const std::string receiver{"1RecvSendNftConfirmedBalanceTest00"};
+    const int blockHeight = 500000;
+
+    CMPSPInfo::Entry sp;
+    sp.issuer = sender;
+    sp.prop_type = MSC_PROPERTY_TYPE_NONFUNGIBLE;
+    sp.manual = true;
+    sp.unique = true;
+    sp.name = "NFTTest";
+    const uint32_t propertyId = pDbSpInfo->putSP(OMNI_PROPERTY_MSC, sp, blockHeight);
+    BOOST_REQUIRE(propertyId > 0);
+    BOOST_REQUIRE(update_tally_map(sender, propertyId, 1, BALANCE));
+    auto range = pDbNFT->CreateNonFungibleTokens(propertyId, 1, sender, "meta");
+    BOOST_REQUIRE_EQUAL(range.first, 1);
+
+    // Simulate an unrelated unconfirmed SendNonFungible in mempool (e.g. an RBF'd tx).
+    const uint256 pendingTxid = uint256S("0000000000000000000000000000000000000000000000000000000000000001");
+    PendingAdd(pendingTxid, sender, MSC_TYPE_SEND_NONFUNGIBLE, propertyId, 1);
+    BOOST_CHECK_EQUAL(GetTokenBalance(sender, propertyId, BALANCE), 1);
+    BOOST_CHECK_EQUAL(GetAvailableTokenBalance(sender, propertyId), 0);
+
+    // A different confirmed tx spending NFT #1 must validate against confirmed BALANCE, not PENDING.
+    const uint256 confirmedTxid = uint256S("0000000000000000000000000000000000000000000000000000000000000002");
+    std::vector<unsigned char> payload = CreatePayload_SendNonFungible(propertyId, 1, 1);
+    CMPTransaction mpTx;
+    mpTx.Set(sender, receiver, 0, confirmedTxid, blockHeight, 0, payload.data(), payload.size(), 0, 0);
+    mpTx.unlockLogic();
+    BOOST_CHECK_EQUAL(mpTx.interpretPacket(), 0);
+
+    // Teardown
+    PendingDelete(pendingTxid);
+    update_tally_map(sender, propertyId, -GetTokenBalance(sender, propertyId, BALANCE), BALANCE);
+    update_tally_map(receiver, propertyId, -GetTokenBalance(receiver, propertyId, BALANCE), BALANCE);
+    MutableConsensusParams().MSC_NONFUNGIBLE_BLOCK = oldNftBlock;
+    delete pDbNFT;
+    pDbNFT = oldNftDb;
+    delete pDbSpInfo;
+    pDbSpInfo = oldSpInfo;
+    if (createdVi) {
+        omniValidationInterface.reset();
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
