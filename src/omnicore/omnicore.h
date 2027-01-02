@@ -1,6 +1,7 @@
 #ifndef BITCOIN_OMNICORE_OMNICORE_H
 #define BITCOIN_OMNICORE_OMNICORE_H
 
+class arith_uint256;
 class CTransaction;
 
 #include <omnicore/log.h>
@@ -133,6 +134,7 @@ std::string FormatByType(int64_t amount, uint16_t propertyType);
 // Note: require initialized state to get divisibility.
 std::string FormatMP(uint32_t propertyId, int64_t amount, bool fSign = false);
 std::string FormatShortMP(uint32_t propertyId, int64_t amount);
+std::string FormatAmount256(const arith_uint256& amount, bool divisible);
 
 /** Returns the Exodus address. */
 const CTxDestination ExodusAddress();

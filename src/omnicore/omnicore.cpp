@@ -36,6 +36,7 @@
 #include <omnicore/sp.h>
 #include <omnicore/tally.h>
 #include <omnicore/tx.h>
+#include <omnicore/uint256_extensions.h>
 #include <omnicore/utilsbitcoin.h>
 #include <omnicore/utilsui.h>
 #include <omnicore/version.h>
@@ -228,6 +229,32 @@ std::string FormatDivisibleMP(int64_t n, bool fSign)
 std::string FormatIndivisibleMP(int64_t n)
 {
     return strprintf("%d", n);
+}
+
+std::string FormatAmount256(const arith_uint256& amount, bool divisible)
+{
+    if (amount <= uint256_const::max_int64) {
+        const int64_t val = ConvertTo64(amount);
+        return divisible ? FormatDivisibleMP(val) : FormatIndivisibleMP(val);
+    }
+    std::string digits;
+    arith_uint256 rem = amount;
+    const arith_uint256 ten(10);
+    while (rem > 0) {
+        const arith_uint256 q = rem / ten;
+        const arith_uint256 d = rem - (q * ten);
+        digits.push_back(static_cast<char>('0' + d.GetLow64()));
+        rem = q;
+    }
+    std::reverse(digits.begin(), digits.end());
+    if (!divisible) {
+        return digits;
+    }
+    if (digits.size() <= 8) {
+        digits.insert(0, 9 - digits.size(), '0');
+    }
+    digits.insert(digits.size() - 8, 1, '.');
+    return digits;
 }
 
 std::string FormatShortMP(uint32_t property, int64_t n)
