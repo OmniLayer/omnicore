@@ -593,7 +593,7 @@ bool CMPTransaction::interpret_CreatePropertyFixed()
         spstr.emplace_back(p, nul);
         p = nul + 1;
     }
-    if (isOverrun(p + 8)) {
+    if (pkt_end - p < 8) {
         PrintToLog("%s(): rejected: malformed string value(s)\n", __func__);
         return false;
     }
@@ -651,7 +651,7 @@ bool CMPTransaction::interpret_CreatePropertyVariable()
         spstr.emplace_back(p, nul);
         p = nul + 1;
     }
-    if (isOverrun(p + 22)) {
+    if (pkt_end - p < 22) {
         PrintToLog("%s(): rejected: malformed string value(s)\n", __func__);
         return false;
     }
