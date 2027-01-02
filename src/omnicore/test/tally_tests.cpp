@@ -1,3 +1,7 @@
+#include <omnicore/dbfees.h>
+#include <omnicore/dbspinfo.h>
+#include <omnicore/omnicore.h>
+#include <omnicore/sp.h>
 #include <omnicore/tally.h>
 
 #include <test/util/setup_common.h>
@@ -318,5 +322,32 @@ BOOST_AUTO_TEST_CASE(tally_overflow)
     BOOST_CHECK_EQUAL(tally.getMoneyReserved(3), int64_t(9223372036854775807LL));
 }
 
+
+BOOST_AUTO_TEST_CASE(feecache_distribute_empty_holders_no_abort)
+{
+    CMPSPInfo* oldSpInfo = mastercore::pDbSpInfo;
+    COmniFeeCache* oldCache = mastercore::pDbFeeCache;
+    COmniFeeHistory* oldHistory = mastercore::pDbFeeHistory;
+    mastercore::pDbSpInfo = new CMPSPInfo(gArgs.GetDataDirNet() / "OMNI_spinfo_feecache_empty_test", true);
+    mastercore::pDbFeeCache = new COmniFeeCache(gArgs.GetDataDirNet() / "OMNI_feecache_empty_test", true);
+    mastercore::pDbFeeHistory = new COmniFeeHistory(gArgs.GetDataDirNet() / "OMNI_feehistory_empty_test", true);
+
+    {
+        LOCK(cs_tally);
+        mastercore::mp_tally_map.clear();
+    }
+
+    // Add a cached fee when no address holds MSC; DistributeCache() must return without aborting.
+    mastercore::pDbFeeCache->AddFee(OMNI_PROPERTY_MSC, 100, 5000);
+    mastercore::pDbFeeCache->DistributeCache(OMNI_PROPERTY_MSC, 100);
+    BOOST_CHECK_EQUAL(mastercore::pDbFeeCache->GetCachedAmount(OMNI_PROPERTY_MSC), 5000);
+
+    delete mastercore::pDbFeeHistory;
+    mastercore::pDbFeeHistory = oldHistory;
+    delete mastercore::pDbFeeCache;
+    mastercore::pDbFeeCache = oldCache;
+    delete mastercore::pDbSpInfo;
+    mastercore::pDbSpInfo = oldSpInfo;
+}
 
 BOOST_AUTO_TEST_SUITE_END()

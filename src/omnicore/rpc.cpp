@@ -32,6 +32,7 @@
 #include <omnicore/tally.h>
 #include <omnicore/dbtransaction.h>
 #include <omnicore/tx.h>
+#include <omnicore/uint256_extensions.h>
 #include <omnicore/nftdb.h>
 #include <omnicore/utilsbitcoin.h>
 #include <omnicore/version.h>
@@ -1517,6 +1518,32 @@ static UniValue omni_listproperties(const JSONRPCRequest& request)
     return response;
 }
 
+static std::string FormatAmount256(const arith_uint256& amount, bool divisible)
+{
+    if (amount <= uint256_const::max_int64) {
+        const int64_t val = ConvertTo64(amount);
+        return divisible ? FormatDivisibleMP(val) : FormatIndivisibleMP(val);
+    }
+    std::string digits;
+    arith_uint256 rem = amount;
+    const arith_uint256 ten(10);
+    while (rem > 0) {
+        const arith_uint256 q = rem / ten;
+        const arith_uint256 d = rem - (q * ten);
+        digits.push_back(static_cast<char>('0' + d.GetLow64()));
+        rem = q;
+    }
+    std::reverse(digits.begin(), digits.end());
+    if (!divisible) {
+        return digits;
+    }
+    if (digits.size() <= 8) {
+        digits.insert(0, 9 - digits.size(), '0');
+    }
+    digits.insert(digits.size() - 8, 1, '.');
+    return digits;
+}
+
 static UniValue omni_getcrowdsale(const JSONRPCRequest& request)
 {
     RPCHelpMan{"omni_getcrowdsale",
@@ -1616,16 +1643,16 @@ static UniValue omni_getcrowdsale(const JSONRPCRequest& request)
     }
 
     // note the database is already deserialized here and there is minimal performance penalty to iterate recipients to calculate amountRaised
-    int64_t amountRaised = 0;
-    int64_t amountIssuerTokens = 0;
+    arith_uint256 amountRaised = 0;
+    arith_uint256 amountIssuerTokens = 0;
     uint16_t propertyIdType = isPropertyDivisible(propertyId) ? MSC_PROPERTY_TYPE_DIVISIBLE : MSC_PROPERTY_TYPE_INDIVISIBLE;
     uint16_t desiredIdType = isPropertyDivisible(sp.property_desired) ? MSC_PROPERTY_TYPE_DIVISIBLE : MSC_PROPERTY_TYPE_INDIVISIBLE;
     std::map<std::string, UniValue> sortMap;
     for (std::map<uint256, std::vector<int64_t> >::const_iterator it = database.begin(); it != database.end(); it++) {
         UniValue participanttx(UniValue::VOBJ);
         std::string txid = it->first.GetHex();
-        amountRaised += it->second.at(0);
-        amountIssuerTokens += it->second.at(3);
+        if (it->second.at(0) > 0) amountRaised += ConvertTo256(it->second.at(0));
+        if (it->second.at(3) > 0) amountIssuerTokens += ConvertTo256(it->second.at(3));
         participanttx.pushKV("txid", txid);
         participanttx.pushKV("amountsent", FormatByType(it->second.at(0), desiredIdType));
         participanttx.pushKV("participanttokens", FormatByType(it->second.at(2), propertyIdType));
@@ -1644,9 +1671,9 @@ static UniValue omni_getcrowdsale(const JSONRPCRequest& request)
     response.pushKV("percenttoissuer", sp.percentage);
     response.pushKV("starttime", startTime);
     response.pushKV("deadline", sp.deadline);
-    response.pushKV("amountraised", FormatMP(sp.property_desired, amountRaised));
+    response.pushKV("amountraised", FormatAmount256(amountRaised, desiredIdType == MSC_PROPERTY_TYPE_DIVISIBLE));
     response.pushKV("tokensissued", FormatMP(propertyId, tokensIssued));
-    response.pushKV("issuerbonustokens", FormatMP(propertyId, amountIssuerTokens));
+    response.pushKV("issuerbonustokens", FormatAmount256(amountIssuerTokens, propertyIdType == MSC_PROPERTY_TYPE_DIVISIBLE));
     response.pushKV("addedissuertokens", FormatMP(propertyId, sp.missedTokens));
 
     // TODO: return fields every time?
