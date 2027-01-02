@@ -63,6 +63,20 @@ const CBlockIndex* CChainIndex::Next(const CBlockIndex* pindex) const
     return Contains(pindex) ? (*this)[pindex->nHeight + 1] : nullptr;
 }
 
+const CBlockIndex* CChainIndex::FindByHash(const uint256& hash) const
+{
+    if (hash.IsNull()) {
+        return nullptr;
+    }
+    LOCK(cs_chain);
+    for (auto it = vChain.rbegin(); it != vChain.rend(); ++it) {
+        if (*it != nullptr && (*it)->GetBlockHash() == hash) {
+            return *it;
+        }
+    }
+    return nullptr;
+}
+
 int CChainIndex::Height() const
 {
     auto tip = Tip();
@@ -244,9 +258,11 @@ bool COmniValidationInterface::SyncToTip(int loadedBlock)
     ProgressReporter progressReporter(pFirstBlock, pLastBlock);
 
     int nBlock = 0;
-    CCoinsViewCacheOnly view;
     // check if using seed block filter should be disabled
     bool seedBlockFilterEnabled = gArgs.GetBoolArg("-omniseedblockfilter", MainNet());
+
+    const uint256 snapshotBest = pCoinsCache->GetSnapshotBestBlock();
+    const CBlockIndex* pSnapshotBest = snapshotBest.IsNull() ? nullptr : chain.FindByHash(snapshotBest);
 
     for (nBlock = nFirstBlock; nBlock <= nLastBlock; ++nBlock)
     {
@@ -287,6 +303,7 @@ bool COmniValidationInterface::SyncToTip(int loadedBlock)
                 break;
             }
 
+            CCoinsViewCacheOnly view;
             for(const auto& tx : block.vtx) {
                 if (ProcessTransaction(view, *tx, nTxNum, pblockindex)) ++nTxsFoundInBlock;
                 ++nTxNum;
@@ -314,7 +331,7 @@ bool COmniValidationInterface::SyncToTip(int loadedBlock)
         // SyncToTip does not call BlockCached. BoundCacheBelowTip trims only
         // when the cache was built from the snapshot GetCoin reads, that
         // snapshot's best block is active, and this block is a strict ancestor.
-        pCoinsCache->BoundCacheBelowTip(pblockindex);
+        pCoinsCache->BoundCacheBelowTip(pblockindex, pSnapshotBest);
     }
 
     if (nBlock <= nLastBlock) {
@@ -499,11 +516,14 @@ void COmniValidationInterface::BlockConnected(const std::shared_ptr<const CBlock
 
     if (!BeginProcessTx(pindex) || (pindex->pprev != nullptr && OmniLastFullyParsedBlock() != pindex->pprev)) {
         // A pending disconnect must be rewound and caught up before this
-        // block is parsed. Leaving a gap would persist a tip over skipped blocks.
-        MarkOmniBlockParseStarted();
+        // block is parsed. Leaving a gap would persist a tip over skipped blocks
+        // or leave the node serving stale Omni state.
         processingBlock.store(false, std::memory_order_release);
-        PrintToLog("%s: refusing to parse block %d because Omni catch-up did not reach its parent\n",
-                   __func__, pindex->nHeight);
+        const std::string msg = strprintf(
+            "Omni Core detected a block processing gap before block %d (hash %s). "
+            "Shutting down rather than serving stale Omni state; restart to catch up.",
+            pindex->nHeight, pindex->GetBlockHash().GetHex());
+        HaltOmniOnProcessingGap(msg);
         return;
     }
     MarkOmniBlockParseStarted();

@@ -146,8 +146,6 @@ CMPNonFungibleTokensDB* mastercore::pDbNFT;
 COmniAddressDB* mastercore::pDbAddress;
 //! LevelDB snapshot based storage for coins cache
 COmniCoinsCache* mastercore::pCoinsCache;
-//! Not owned; the NodeContext outlives all Omni parsing.
-static ChainstateManager* g_omni_chainman = nullptr;
 
 //! Undo data for the confirmed block Omni is currently parsing. Spent inputs
 //! of that block are resolved from this undo record when the live coins
@@ -157,6 +155,8 @@ struct ConfirmedBlockUndoCache {
     const CBlockIndex* pindex{nullptr};
     const CTransaction* tx_for_lookup{nullptr};
     unsigned int idx_for_lookup{0};
+    bool idx_verified{false};
+    bool idx_lookup_attempted{false};
     CBlockUndo undo;
     bool loaded{false};
     bool available{false};
@@ -239,6 +239,14 @@ static void HaltOnUnresolvedConfirmedInput(const std::string& msg)
     AbortNode(msg);
 }
 
+void HaltOmniOnProcessingGap(const std::string& msg)
+{
+    PrintToLog("%s\n", msg);
+    MarkOmniBlockParseStarted();
+    InvalidateOmniPersist();
+    AbortNode(msg);
+}
+
 /**
  * Bind the confirmed transaction GetCoin should use for undo lookup, and
  * restore the previous binding on scope exit. Nested ParseTransaction calls
@@ -249,6 +257,8 @@ class ConfirmedTxLookupScope
 {
     const CTransaction* prev_tx{nullptr};
     unsigned int prev_idx{0};
+    bool prev_idx_verified{false};
+    bool prev_idx_lookup_attempted{false};
     ConfirmedBlockUndoCache saved_cache;
     bool bound{false};
     bool replaced_block{false};
@@ -256,13 +266,15 @@ class ConfirmedTxLookupScope
 public:
     ConfirmedTxLookupScope() = default;
 
-    void Bind(const CBlockIndex* pindex, const CTransaction& tx, unsigned int idx)
+    void Bind(const CBlockIndex* pindex, const CTransaction& tx, unsigned int idx, bool idx_verified = true)
     {
         if (pindex == nullptr) {
             return;
         }
         prev_tx = g_confirmed_block_undo.tx_for_lookup;
         prev_idx = g_confirmed_block_undo.idx_for_lookup;
+        prev_idx_verified = g_confirmed_block_undo.idx_verified;
+        prev_idx_lookup_attempted = g_confirmed_block_undo.idx_lookup_attempted;
         bound = true;
         if (g_confirmed_block_undo.pindex != pindex) {
             saved_cache = std::move(g_confirmed_block_undo);
@@ -271,6 +283,8 @@ public:
         }
         g_confirmed_block_undo.tx_for_lookup = &tx;
         g_confirmed_block_undo.idx_for_lookup = idx;
+        g_confirmed_block_undo.idx_verified = idx_verified;
+        g_confirmed_block_undo.idx_lookup_attempted = idx_verified;
     }
 
     /** Hide any outer confirmed-tx binding for an unmatched read-only parse. */
@@ -279,10 +293,14 @@ public:
         if (!bound) {
             prev_tx = g_confirmed_block_undo.tx_for_lookup;
             prev_idx = g_confirmed_block_undo.idx_for_lookup;
+            prev_idx_verified = g_confirmed_block_undo.idx_verified;
+            prev_idx_lookup_attempted = g_confirmed_block_undo.idx_lookup_attempted;
             bound = true;
         }
         g_confirmed_block_undo.tx_for_lookup = nullptr;
         g_confirmed_block_undo.idx_for_lookup = 0;
+        g_confirmed_block_undo.idx_verified = false;
+        g_confirmed_block_undo.idx_lookup_attempted = false;
     }
 
     ~ConfirmedTxLookupScope()
@@ -295,6 +313,8 @@ public:
         } else {
             g_confirmed_block_undo.tx_for_lookup = prev_tx;
             g_confirmed_block_undo.idx_for_lookup = prev_idx;
+            g_confirmed_block_undo.idx_verified = prev_idx_verified;
+            g_confirmed_block_undo.idx_lookup_attempted = prev_idx_lookup_attempted;
         }
     }
 };
@@ -332,9 +352,40 @@ void EndConfirmedBlockParse()
  * being parsed. The returned script, value, and height are the chain undo
  * record written when Bitcoin connected the block.
  */
-static bool GetCoinFromConfirmedUndo(const CTransaction& tx, unsigned int idx, const COutPoint& outpoint, Coin& coin)
+static bool FindConfirmedTxIndex(const CBlockIndex* pindex, const uint256& txid, unsigned int& idx)
 {
-    if (tx.IsCoinBase() || idx == 0 || g_confirmed_block_undo.pindex == nullptr) {
+    CBlock block;
+    if (pindex == nullptr || !node::ReadBlockFromDisk(block, pindex, Params().GetConsensus())) {
+        return false;
+    }
+    for (unsigned int i = 0; i < block.vtx.size(); ++i) {
+        if (block.vtx[i]->GetHash() == txid) {
+            idx = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool GetCoinFromConfirmedUndo(const CTransaction& tx, const COutPoint& outpoint, Coin& coin)
+{
+    if (tx.IsCoinBase() || g_confirmed_block_undo.pindex == nullptr) {
+        return false;
+    }
+    if (!g_confirmed_block_undo.idx_verified) {
+        if (g_confirmed_block_undo.idx_lookup_attempted) {
+            return false;
+        }
+        g_confirmed_block_undo.idx_lookup_attempted = true;
+        unsigned int resolvedIdx = 0;
+        if (!FindConfirmedTxIndex(g_confirmed_block_undo.pindex, tx.GetHash(), resolvedIdx)) {
+            return false;
+        }
+        g_confirmed_block_undo.idx_for_lookup = resolvedIdx;
+        g_confirmed_block_undo.idx_verified = true;
+    }
+    const unsigned int idx = g_confirmed_block_undo.idx_for_lookup;
+    if (idx == 0) {
         return false;
     }
     if (!LoadConfirmedBlockUndo(g_confirmed_block_undo.pindex)) {
@@ -350,21 +401,6 @@ static bool GetCoinFromConfirmedUndo(const CTransaction& tx, unsigned int idx, c
     for (unsigned int i = 0; i < tx.vin.size(); ++i) {
         if (tx.vin[i].prevout == outpoint && !txundo.vprevout[i].IsSpent()) {
             coin = txundo.vprevout[i];
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool FindConfirmedTxIndex(const CBlockIndex* pindex, const uint256& txid, unsigned int& idx)
-{
-    CBlock block;
-    if (pindex == nullptr || !node::ReadBlockFromDisk(block, pindex, Params().GetConsensus())) {
-        return false;
-    }
-    for (unsigned int i = 0; i < block.vtx.size(); ++i) {
-        if (block.vtx[i]->GetHash() == txid) {
-            idx = i;
             return true;
         }
     }
@@ -1510,10 +1546,8 @@ int ParseTransaction(CCoinsViewCache& view, const CTransaction& tx, int nBlock, 
     ConfirmedTxLookupScope lookup;
     if (nBlock > 0 && omniValidationInterface) {
         const CBlockIndex* pindex = GetActiveChain()[nBlock];
-        unsigned int confirmedIdx = idx;
-        if (pindex != nullptr && FindConfirmedTxIndex(pindex, tx.GetHash(), confirmedIdx)) {
-            lookup.Bind(pindex, tx, confirmedIdx);
-            idx = confirmedIdx;
+        if (pindex != nullptr) {
+            lookup.Bind(pindex, tx, idx, /*idx_verified=*/false);
         } else {
             lookup.Unbind();
         }
@@ -1729,7 +1763,6 @@ int mastercore_init(node::NodeContext& node)
 {
     LOCK(cs_tally);
     ResetOmniParseState();
-    g_omni_chainman = node.chainman.get();
 
     PrintToConsole("Initializing Omni Core v%s [%s]\n", OmniCoreVersion(), Params().NetworkIDString());
     PrintToLog("\nInitializing Omni Core v%s [%s]\n", OmniCoreVersion(), Params().NetworkIDString());
@@ -1949,7 +1982,6 @@ int mastercore_shutdown()
         }
         omniValidationInterface.reset();
     }
-    g_omni_chainman = nullptr;
     if (pDbTransactionList) {
         delete pDbTransactionList;
         pDbTransactionList = nullptr;
@@ -2172,19 +2204,6 @@ bool GetTransaction(const uint256& hash, CTransactionRef& txOut, int& blockHeigh
     return txOut || pDbTransaction->GetTransaction(hash, txOut, blockHeight);
 }
 
-const CBlockIndex* OmniActiveChainBlockIndex(const uint256& hash)
-{
-    if (g_omni_chainman == nullptr || hash.IsNull()) {
-        return nullptr;
-    }
-    LOCK(cs_main);
-    const CBlockIndex* pindex = g_omni_chainman->m_blockman.LookupBlockIndex(hash);
-    if (pindex == nullptr || !g_omni_chainman->ActiveChain().Contains(pindex)) {
-        return nullptr;
-    }
-    return pindex;
-}
-
 bool GetCoin(const COutPoint& outpoint, Coin& coin)
 {
     // Unbound lookups (mempool, raw decode) keep the historical order:
@@ -2208,7 +2227,6 @@ bool GetCoin(const COutPoint& outpoint, Coin& coin)
     // is off. The undo data of the spending block still carries the coin.
     if (g_confirmed_block_undo.tx_for_lookup != nullptr &&
         GetCoinFromConfirmedUndo(*g_confirmed_block_undo.tx_for_lookup,
-                                 g_confirmed_block_undo.idx_for_lookup,
                                  outpoint, coin)) {
         return true;
     }

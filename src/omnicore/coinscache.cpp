@@ -144,18 +144,15 @@ void COmniCoinsCache::MarkCacheInconsistent()
     cacheBuiltFromSnapshot = false;
 }
 
-void COmniCoinsCache::BoundCacheBelowTip(const CBlockIndex* pindex)
+void COmniCoinsCache::BoundCacheBelowTip(const CBlockIndex* pindex, const CBlockIndex* psnapshot)
 {
-    if (pindex == nullptr || !cacheBuiltFromSnapshot || snapshotBestBlock.IsNull()) {
+    if (pindex == nullptr || psnapshot == nullptr || !cacheBuiltFromSnapshot || snapshotBestBlock.IsNull()) {
         return;
     }
-    if (pindex->GetBlockHash() == snapshotBestBlock) {
+    if (psnapshot->GetBlockHash() != snapshotBestBlock || pindex->GetBlockHash() == snapshotBestBlock) {
         return;
     }
-    // The snapshot best block must still be on the active chain. After a
-    // reorg the live DB, and a snapshot taken from it, can name an orphan.
-    const CBlockIndex* psnapshot = OmniActiveChainBlockIndex(snapshotBestBlock);
-    if (psnapshot == nullptr || pindex->nHeight >= psnapshot->nHeight) {
+    if (pindex->nHeight >= psnapshot->nHeight) {
         return;
     }
     if (psnapshot->GetAncestor(pindex->nHeight) != pindex) {

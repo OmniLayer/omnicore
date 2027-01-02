@@ -71,7 +71,9 @@ public:
      * later block at or below the snapshot best block, whose undo data
      * confirmed parsing can read. Any other case leaves the cache alone.
      */
-    void BoundCacheBelowTip(const CBlockIndex* pindex);
+    uint256 GetSnapshotBestBlock() const { return snapshotBestBlock; }
+
+    void BoundCacheBelowTip(const CBlockIndex* pindex, const CBlockIndex* psnapshot);
 };
 
 namespace mastercore

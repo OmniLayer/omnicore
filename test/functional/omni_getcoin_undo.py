@@ -322,11 +322,13 @@ class OmniGetCoinUndoTest(BitcoinTestFramework):
         node.syncwithvalidationinterfacequeue()
         assert_equal(node.omni_getinfo()["block"], skip_gap - 1)
         self.mine(node, 1, miner)
-        node.syncwithvalidationinterfacequeue()
-        assert_equal(node.getblockcount(), skip_gap + 1)
-        assert_equal(node.omni_getinfo()["block"], skip_gap - 1)
-        assert_equal(node.omni_getbalance(gap_recv, 1)["balance"], gap_before)
-        self.restart_node(0, extra_args=["-omniactivationallowsender=any"])
+        # BlockConnected detects the parent gap and triggers AbortNode() shutdown
+        # rather than continuing to serve stale Omni state.
+        node.wait_until_stopped()
+        log_path = os.path.join(node.datadir, "regtest", "omnicore.log")
+        with open(log_path, encoding="utf8") as log_file:
+            assert "Omni Core detected a block processing gap before block" in log_file.read()
+        self.start_node(0, extra_args=["-omniactivationallowsender=any"])
         node = self.nodes[0]
         node.loadwallet("w0")
         node.syncwithvalidationinterfacequeue()

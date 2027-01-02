@@ -191,8 +191,8 @@ bool ProcessTransaction(CCoinsViewCache& view, const CTransaction& tx, unsigned 
 /** Retrieve a coin for a giving input */
 bool GetCoin(const COutPoint& outpoint, Coin& coin);
 
-/** Active-chain block index for hash, or nullptr if missing or not active. */
-const CBlockIndex* OmniActiveChainBlockIndex(const uint256& hash);
+/** Halt the node when BlockConnected detects an unparsed parent gap. */
+void HaltOmniOnProcessingGap(const std::string& msg);
 
 /**
  * Load undo data for a confirmed block before Omni parses its transactions.

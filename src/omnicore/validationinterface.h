@@ -38,6 +38,7 @@ public:
 
     /** Find the successor of a block in this chain, or nullptr if the given index is not found or is the tip. */
     const CBlockIndex* Next(const CBlockIndex* pindex) const;
+    const CBlockIndex* FindByHash(const uint256& hash) const;
 
     /** Return the maximal height in the chain. Is equal to chain.Tip() ? chain.Tip()->nHeight : -1. */
     int Height() const;
