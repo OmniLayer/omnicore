@@ -32,6 +32,7 @@
 #include <omnicore/tally.h>
 #include <omnicore/dbtransaction.h>
 #include <omnicore/tx.h>
+#include <omnicore/uint256_extensions.h>
 #include <omnicore/nftdb.h>
 #include <omnicore/utilsbitcoin.h>
 #include <omnicore/version.h>
@@ -1616,16 +1617,16 @@ static UniValue omni_getcrowdsale(const JSONRPCRequest& request)
     }
 
     // note the database is already deserialized here and there is minimal performance penalty to iterate recipients to calculate amountRaised
-    int64_t amountRaised = 0;
-    int64_t amountIssuerTokens = 0;
+    arith_uint256 amountRaised = 0;
+    arith_uint256 amountIssuerTokens = 0;
     uint16_t propertyIdType = isPropertyDivisible(propertyId) ? MSC_PROPERTY_TYPE_DIVISIBLE : MSC_PROPERTY_TYPE_INDIVISIBLE;
     uint16_t desiredIdType = isPropertyDivisible(sp.property_desired) ? MSC_PROPERTY_TYPE_DIVISIBLE : MSC_PROPERTY_TYPE_INDIVISIBLE;
     std::map<std::string, UniValue> sortMap;
     for (std::map<uint256, std::vector<int64_t> >::const_iterator it = database.begin(); it != database.end(); it++) {
         UniValue participanttx(UniValue::VOBJ);
         std::string txid = it->first.GetHex();
-        amountRaised += it->second.at(0);
-        amountIssuerTokens += it->second.at(3);
+        if (it->second.at(0) > 0) amountRaised += ConvertTo256(it->second.at(0));
+        if (it->second.at(3) > 0) amountIssuerTokens += ConvertTo256(it->second.at(3));
         participanttx.pushKV("txid", txid);
         participanttx.pushKV("amountsent", FormatByType(it->second.at(0), desiredIdType));
         participanttx.pushKV("participanttokens", FormatByType(it->second.at(2), propertyIdType));
@@ -1644,9 +1645,9 @@ static UniValue omni_getcrowdsale(const JSONRPCRequest& request)
     response.pushKV("percenttoissuer", sp.percentage);
     response.pushKV("starttime", startTime);
     response.pushKV("deadline", sp.deadline);
-    response.pushKV("amountraised", FormatMP(sp.property_desired, amountRaised));
+    response.pushKV("amountraised", FormatAmount256(amountRaised, desiredIdType == MSC_PROPERTY_TYPE_DIVISIBLE));
     response.pushKV("tokensissued", FormatMP(propertyId, tokensIssued));
-    response.pushKV("issuerbonustokens", FormatMP(propertyId, amountIssuerTokens));
+    response.pushKV("issuerbonustokens", FormatAmount256(amountIssuerTokens, propertyIdType == MSC_PROPERTY_TYPE_DIVISIBLE));
     response.pushKV("addedissuertokens", FormatMP(propertyId, sp.missedTokens));
 
     // TODO: return fields every time?

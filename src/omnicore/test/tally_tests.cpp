@@ -1,4 +1,9 @@
+#include <omnicore/dbfees.h>
+#include <omnicore/dbspinfo.h>
+#include <omnicore/omnicore.h>
+#include <omnicore/sp.h>
 #include <omnicore/tally.h>
+#include <omnicore/uint256_extensions.h>
 
 #include <test/util/setup_common.h>
 
@@ -318,5 +323,63 @@ BOOST_AUTO_TEST_CASE(tally_overflow)
     BOOST_CHECK_EQUAL(tally.getMoneyReserved(3), int64_t(9223372036854775807LL));
 }
 
+
+BOOST_AUTO_TEST_CASE(feecache_distribute_empty_holders_no_abort)
+{
+    CMPSPInfo* oldSpInfo = mastercore::pDbSpInfo;
+    COmniFeeCache* oldCache = mastercore::pDbFeeCache;
+    COmniFeeHistory* oldHistory = mastercore::pDbFeeHistory;
+    mastercore::pDbSpInfo = new CMPSPInfo(gArgs.GetDataDirNet() / "OMNI_spinfo_feecache_empty_test", true);
+    mastercore::pDbFeeCache = new COmniFeeCache(gArgs.GetDataDirNet() / "OMNI_feecache_empty_test", true);
+    mastercore::pDbFeeHistory = new COmniFeeHistory(gArgs.GetDataDirNet() / "OMNI_feehistory_empty_test", true);
+
+    decltype(mastercore::mp_tally_map) savedTallyMap;
+    {
+        LOCK(cs_tally);
+        savedTallyMap.swap(mastercore::mp_tally_map);
+    }
+
+    // Add a cached fee when no address holds MSC; DistributeCache() must return without aborting.
+    mastercore::pDbFeeCache->AddFee(OMNI_PROPERTY_MSC, 100, 5000);
+    mastercore::pDbFeeCache->DistributeCache(OMNI_PROPERTY_MSC, 100);
+    BOOST_CHECK_EQUAL(mastercore::pDbFeeCache->GetCachedAmount(OMNI_PROPERTY_MSC), 5000);
+
+    {
+        LOCK(cs_tally);
+        mastercore::mp_tally_map.swap(savedTallyMap);
+    }
+
+    delete mastercore::pDbFeeHistory;
+    mastercore::pDbFeeHistory = oldHistory;
+    delete mastercore::pDbFeeCache;
+    mastercore::pDbFeeCache = oldCache;
+    delete mastercore::pDbSpInfo;
+    mastercore::pDbSpInfo = oldSpInfo;
+}
+
+
+BOOST_AUTO_TEST_CASE(format_amount256_above_int64_max)
+{
+    BOOST_CHECK_EQUAL(FormatAmount256(arith_uint256(0), true), "0.00000000");
+    BOOST_CHECK_EQUAL(FormatAmount256(arith_uint256(0), false), "0");
+    BOOST_CHECK_EQUAL(FormatAmount256(arith_uint256(1), true), "0.00000001");
+    BOOST_CHECK_EQUAL(FormatAmount256(arith_uint256(1), false), "1");
+
+    const arith_uint256 max64 = mastercore::uint256_const::max_int64;
+    BOOST_CHECK_EQUAL(FormatAmount256(max64, true), "92233720368.54775807");
+    BOOST_CHECK_EQUAL(FormatAmount256(max64, false), "9223372036854775807");
+
+    const arith_uint256 over1 = max64 + arith_uint256(1);
+    BOOST_CHECK_EQUAL(FormatAmount256(over1, true), "92233720368.54775808");
+    BOOST_CHECK_EQUAL(FormatAmount256(over1, false), "9223372036854775808");
+
+    const arith_uint256 twice = max64 * arith_uint256(2);
+    BOOST_CHECK_EQUAL(FormatAmount256(twice, true), "184467440737.09551614");
+    BOOST_CHECK_EQUAL(FormatAmount256(twice, false), "18446744073709551614");
+
+    const arith_uint256 triplePlus = max64 * arith_uint256(3) + arith_uint256(5);
+    BOOST_CHECK_EQUAL(FormatAmount256(triplePlus, true), "276701161105.64327426");
+    BOOST_CHECK_EQUAL(FormatAmount256(triplePlus, false), "27670116110564327426");
+}
 
 BOOST_AUTO_TEST_SUITE_END()

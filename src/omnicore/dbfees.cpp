@@ -174,7 +174,11 @@ void COmniFeeCache::DistributeCache(const uint32_t &propertyId, int block)
         receiversSet = STO_GetReceivers("FEEDISTRIBUTION", OMNI_PROPERTY_MSC, cachedAmount);
     }
 
-    uint64_t numberOfReceivers = receiversSet.size(); // there will always be addresses holding OMNI, so no need to check size>0
+    uint64_t numberOfReceivers = receiversSet.size();
+    if (numberOfReceivers == 0) {
+        PrintToLog("Aborting fee distribution for property %d, no eligible recipients!\n", propertyId);
+        return;
+    }
     PrintToLog("Starting fee distribution for property %d to %d recipients...\n", propertyId, numberOfReceivers);
 
     int64_t sent_so_far = 0;
