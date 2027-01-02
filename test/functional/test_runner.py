@@ -354,6 +354,8 @@ BASE_SCRIPTS = [
     'omni_stov1.py',
     'omni_deactivation.py',
     'omni_freeze.py',
+    'omni_coinscache_bound.py',
+    'omni_getcoin_undo.py',
     'omni_sendtomany_limit.py',
     'omni_freedexspec.py',
     'omni_dexversionsspec.py',

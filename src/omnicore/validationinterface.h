@@ -38,6 +38,7 @@ public:
 
     /** Find the successor of a block in this chain, or nullptr if the given index is not found or is the tip. */
     const CBlockIndex* Next(const CBlockIndex* pindex) const;
+    const CBlockIndex* FindByHash(const uint256& hash) const;
 
     /** Return the maximal height in the chain. Is equal to chain.Tip() ? chain.Tip()->nHeight : -1. */
     int Height() const;
@@ -55,9 +56,9 @@ class COmniValidationInterface : public CValidationInterface {
     std::vector<std::pair<CSpentIndexKey, CSpentIndexValue>> spentIndexToUdpdate;
     std::vector<std::pair<CAddressUnspentKey, CAddressUnspentValue>> addressUnspentIndexToUpdate;
 
-    void SyncToTip(int loadedBlock);
-    void RewindDBsState(const CBlockIndex* pindex);
-    void BeginProcessTx(const CBlockIndex* pindex);
+    bool SyncToTip(int loadedBlock);
+    bool RewindDBsState(const CBlockIndex* pindex);
+    bool BeginProcessTx(const CBlockIndex* pindex);
     void EndProcessTx(const CBlockIndex* pindex, unsigned int countMP);
 
 public:

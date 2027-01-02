@@ -42,6 +42,7 @@
 #include <omnicore/walletutils.h>
 
 #include <base58.h>
+#include <chain.h>
 #include <chainparams.h>
 #include <coins.h>
 #include <core_io.h>
@@ -56,7 +57,9 @@
 #include <shutdown.h>
 #include <sync.h>
 #include <tinyformat.h>
+#include <txmempool.h>
 #include <uint256.h>
+#include <undo.h>
 #include <node/blockstorage.h>
 #include <node/context.h>
 #include <node/interface_ui.h>
@@ -143,6 +146,266 @@ CMPNonFungibleTokensDB* mastercore::pDbNFT;
 COmniAddressDB* mastercore::pDbAddress;
 //! LevelDB snapshot based storage for coins cache
 COmniCoinsCache* mastercore::pCoinsCache;
+
+//! Undo data for the confirmed block Omni is currently parsing. Spent inputs
+//! of that block are resolved from this undo record when the live coins
+//! sources miss, so catch-up does not depend on -txindex or on whether the
+//! tip UTXO set still contains the prevout.
+struct ConfirmedBlockUndoCache {
+    const CBlockIndex* pindex{nullptr};
+    const CTransaction* tx_for_lookup{nullptr};
+    unsigned int idx_for_lookup{0};
+    bool idx_verified{false};
+    bool idx_lookup_attempted{false};
+    CBlockUndo undo;
+    bool loaded{false};
+    bool available{false};
+};
+static thread_local ConfirmedBlockUndoCache g_confirmed_block_undo;
+
+//! Sticky fail-closed flag: a confirmed Omni input could not be resolved.
+//! Block processing must not advance Omni state after this is set.
+static std::atomic_bool g_omni_confirmed_input_lookup_failed{false};
+
+//! True from the start of a confirmed block's Omni processing until
+//! EndProcessTx finishes. A half-parsed block must not be persisted.
+static std::atomic_bool g_omni_state_incomplete{false};
+
+//! Last block whose Omni processing completed. Shutdown persists this
+//! block, not a Bitcoin tip that catch-up has not finished parsing.
+static std::atomic<const CBlockIndex*> g_omni_last_fully_parsed{nullptr};
+
+bool OmniConfirmedInputLookupFailed()
+{
+    return g_omni_confirmed_input_lookup_failed.load(std::memory_order_acquire);
+}
+
+bool OmniStateIncomplete()
+{
+    return g_omni_state_incomplete.load(std::memory_order_acquire) || OmniConfirmedInputLookupFailed();
+}
+
+void MarkOmniBlockParseStarted()
+{
+    g_omni_state_incomplete.store(true, std::memory_order_release);
+}
+
+void MarkOmniBlockParseFinished(const CBlockIndex* pindex)
+{
+    g_omni_last_fully_parsed.store(pindex, std::memory_order_release);
+    g_omni_state_incomplete.store(false, std::memory_order_release);
+}
+
+const CBlockIndex* OmniLastFullyParsedBlock()
+{
+    return g_omni_last_fully_parsed.load(std::memory_order_acquire);
+}
+
+void SetOmniLastFullyParsedBlock(const CBlockIndex* pindex)
+{
+    g_omni_last_fully_parsed.store(pindex, std::memory_order_release);
+}
+
+void ResetOmniParseState()
+{
+    g_omni_confirmed_input_lookup_failed.store(false, std::memory_order_release);
+    g_omni_state_incomplete.store(false, std::memory_order_release);
+    g_omni_last_fully_parsed.store(nullptr, std::memory_order_release);
+}
+
+static void InvalidateOmniPersist()
+{
+    try {
+        fs::path persistPath = gArgs.GetDataDirNet() / "MP_persist";
+        if (fs::exists(persistPath)) {
+            fs::remove_all(persistPath);
+        }
+    } catch (const fs::filesystem_error& e) {
+        PrintToLog("Failed to delete Omni persistence after incomplete block parse: %s\n", e.what());
+    }
+}
+
+/**
+ * A confirmed Omni input could not be resolved. Invalidate persisted state
+ * and shut down even if -overrideforcedshutdown is set: that flag must not
+ * keep a node running on a skipped confirmed transaction.
+ */
+static void HaltOnUnresolvedConfirmedInput(const std::string& msg)
+{
+    PrintToLog("%s\n", msg);
+    g_omni_confirmed_input_lookup_failed.store(true, std::memory_order_release);
+    g_omni_state_incomplete.store(true, std::memory_order_release);
+    InvalidateOmniPersist();
+    AbortNode(msg);
+}
+
+void HaltOmniOnProcessingGap(const std::string& msg)
+{
+    PrintToLog("%s\n", msg);
+    MarkOmniBlockParseStarted();
+    InvalidateOmniPersist();
+    AbortNode(msg);
+}
+
+/**
+ * Bind the confirmed transaction GetCoin should use for undo lookup, and
+ * restore the previous binding on scope exit. Nested ParseTransaction calls
+ * must not wipe an outer block parse, and a returned ProcessTransaction
+ * must not leave a dangling pointer.
+ */
+class ConfirmedTxLookupScope
+{
+    const CTransaction* prev_tx{nullptr};
+    unsigned int prev_idx{0};
+    bool prev_idx_verified{false};
+    bool prev_idx_lookup_attempted{false};
+    ConfirmedBlockUndoCache saved_cache;
+    bool bound{false};
+    bool replaced_block{false};
+
+public:
+    ConfirmedTxLookupScope() = default;
+
+    void Bind(const CBlockIndex* pindex, const CTransaction& tx, unsigned int idx, bool idx_verified = true)
+    {
+        if (pindex == nullptr) {
+            return;
+        }
+        prev_tx = g_confirmed_block_undo.tx_for_lookup;
+        prev_idx = g_confirmed_block_undo.idx_for_lookup;
+        prev_idx_verified = g_confirmed_block_undo.idx_verified;
+        prev_idx_lookup_attempted = g_confirmed_block_undo.idx_lookup_attempted;
+        bound = true;
+        if (g_confirmed_block_undo.pindex != pindex) {
+            saved_cache = std::move(g_confirmed_block_undo);
+            replaced_block = true;
+            BeginConfirmedBlockParse(pindex);
+        }
+        g_confirmed_block_undo.tx_for_lookup = &tx;
+        g_confirmed_block_undo.idx_for_lookup = idx;
+        g_confirmed_block_undo.idx_verified = idx_verified;
+        g_confirmed_block_undo.idx_lookup_attempted = idx_verified;
+    }
+
+    /** Hide any outer confirmed-tx binding for an unmatched read-only parse. */
+    void Unbind()
+    {
+        if (!bound) {
+            prev_tx = g_confirmed_block_undo.tx_for_lookup;
+            prev_idx = g_confirmed_block_undo.idx_for_lookup;
+            prev_idx_verified = g_confirmed_block_undo.idx_verified;
+            prev_idx_lookup_attempted = g_confirmed_block_undo.idx_lookup_attempted;
+            bound = true;
+        }
+        g_confirmed_block_undo.tx_for_lookup = nullptr;
+        g_confirmed_block_undo.idx_for_lookup = 0;
+        g_confirmed_block_undo.idx_verified = false;
+        g_confirmed_block_undo.idx_lookup_attempted = false;
+    }
+
+    ~ConfirmedTxLookupScope()
+    {
+        if (!bound) {
+            return;
+        }
+        if (replaced_block) {
+            g_confirmed_block_undo = std::move(saved_cache);
+        } else {
+            g_confirmed_block_undo.tx_for_lookup = prev_tx;
+            g_confirmed_block_undo.idx_for_lookup = prev_idx;
+            g_confirmed_block_undo.idx_verified = prev_idx_verified;
+            g_confirmed_block_undo.idx_lookup_attempted = prev_idx_lookup_attempted;
+        }
+    }
+};
+
+static bool LoadConfirmedBlockUndo(const CBlockIndex* pindex)
+{
+    if (pindex == nullptr || pindex->nHeight <= 0) {
+        return false;
+    }
+    if (g_confirmed_block_undo.loaded && g_confirmed_block_undo.pindex == pindex) {
+        return g_confirmed_block_undo.available;
+    }
+    g_confirmed_block_undo.pindex = pindex;
+    g_confirmed_block_undo.undo.vtxundo.clear();
+    g_confirmed_block_undo.available = node::UndoReadFromDisk(g_confirmed_block_undo.undo, pindex);
+    g_confirmed_block_undo.loaded = true;
+    return g_confirmed_block_undo.available;
+}
+
+void BeginConfirmedBlockParse(const CBlockIndex* pindex)
+{
+    // Bind the block now and load undo data only if a later GetCoin miss
+    // needs it. Most blocks never take that path.
+    g_confirmed_block_undo = ConfirmedBlockUndoCache{};
+    g_confirmed_block_undo.pindex = pindex;
+}
+
+void EndConfirmedBlockParse()
+{
+    g_confirmed_block_undo = ConfirmedBlockUndoCache{};
+}
+
+/**
+ * Resolve a spent input from the undo data of the confirmed block currently
+ * being parsed. The returned script, value, and height are the chain undo
+ * record written when Bitcoin connected the block.
+ */
+static bool FindConfirmedTxIndex(const CBlockIndex* pindex, const uint256& txid, unsigned int& idx)
+{
+    CBlock block;
+    if (pindex == nullptr || !node::ReadBlockFromDisk(block, pindex, Params().GetConsensus())) {
+        return false;
+    }
+    for (unsigned int i = 0; i < block.vtx.size(); ++i) {
+        if (block.vtx[i]->GetHash() == txid) {
+            idx = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool GetCoinFromConfirmedUndo(const CTransaction& tx, const COutPoint& outpoint, Coin& coin)
+{
+    if (tx.IsCoinBase() || g_confirmed_block_undo.pindex == nullptr) {
+        return false;
+    }
+    if (!g_confirmed_block_undo.idx_verified) {
+        if (g_confirmed_block_undo.idx_lookup_attempted) {
+            return false;
+        }
+        g_confirmed_block_undo.idx_lookup_attempted = true;
+        unsigned int resolvedIdx = 0;
+        if (!FindConfirmedTxIndex(g_confirmed_block_undo.pindex, tx.GetHash(), resolvedIdx)) {
+            return false;
+        }
+        g_confirmed_block_undo.idx_for_lookup = resolvedIdx;
+        g_confirmed_block_undo.idx_verified = true;
+    }
+    const unsigned int idx = g_confirmed_block_undo.idx_for_lookup;
+    if (idx == 0) {
+        return false;
+    }
+    if (!LoadConfirmedBlockUndo(g_confirmed_block_undo.pindex)) {
+        return false;
+    }
+    if (g_confirmed_block_undo.undo.vtxundo.size() + 1 <= idx) {
+        return false;
+    }
+    const CTxUndo& txundo = g_confirmed_block_undo.undo.vtxundo[idx - 1];
+    if (txundo.vprevout.size() != tx.vin.size()) {
+        return false;
+    }
+    for (unsigned int i = 0; i < tx.vin.size(); ++i) {
+        if (tx.vin[i].prevout == outpoint && !txundo.vprevout[i].IsSpent()) {
+            coin = txundo.vprevout[i];
+            return true;
+        }
+    }
+    return false;
+}
 
 //! In-memory collection of DEx offers
 OfferMap mastercore::my_offers;
@@ -834,6 +1097,13 @@ static int parseTransaction(bool bRPConly, CCoinsViewCache& view, const CTransac
 {
     assert(bRPConly == mp_tx.isRpcOnly());
 
+    // A coinbase has no sender input. A marker in its outputs does not make
+    // it an Omni transaction. Historically parseTransaction returned -101
+    // after the null prevout failed lookup, and the caller skipped it.
+    if (wtx.IsCoinBase()) {
+        return -1;
+    }
+
     // ### CLASS IDENTIFICATION AND MARKER CHECK ###
     int omniClass = GetEncodingClass(wtx, nBlock);
     if (omniClass == NO_MARKER) {
@@ -1268,6 +1538,22 @@ static int parseTransaction(bool bRPConly, CCoinsViewCache& view, const CTransac
  */
 int ParseTransaction(CCoinsViewCache& view, const CTransaction& tx, int nBlock, unsigned int idx, CMPTransaction& mptx, unsigned int nTime)
 {
+    // Read-only RPC / activation reload of a confirmed transaction: bind the
+    // same undo record the block parser uses, so a spent prevout can still
+    // be resolved without -txindex. Bind only when this exact tx is in the
+    // block: undo records are positional and carry no outpoints.
+    // Unconfirmed lookups keep nBlock <= 0.
+    ConfirmedTxLookupScope lookup;
+    if (nBlock > 0 && omniValidationInterface) {
+        const CBlockIndex* pindex = GetActiveChain()[nBlock];
+        if (pindex != nullptr) {
+            lookup.Bind(pindex, tx, idx, /*idx_verified=*/false);
+        } else {
+            lookup.Unbind();
+        }
+    } else {
+        lookup.Unbind();
+    }
     return parseTransaction(true, view, tx, nBlock, idx, mptx, nTime);
 }
 
@@ -1476,6 +1762,7 @@ static bool CheckOmniDatabaseOpened(const CDBBase* db, const fs::path& path)
 int mastercore_init(node::NodeContext& node)
 {
     LOCK(cs_tally);
+    ResetOmniParseState();
 
     PrintToConsole("Initializing Omni Core v%s [%s]\n", OmniCoreVersion(), Params().NetworkIDString());
     PrintToLog("\nInitializing Omni Core v%s [%s]\n", OmniCoreVersion(), Params().NetworkIDString());
@@ -1608,6 +1895,17 @@ int mastercore_init(node::NodeContext& node)
         }
     }
 
+    const CBlockIndex* parsedTip = OmniLastFullyParsedBlock();
+    const CBlockIndex* chainTip = omniValidationInterface ? omniValidationInterface->GetActiveChain().Tip() : nullptr;
+    if (OmniConfirmedInputLookupFailed() || OmniStateIncomplete() || ShutdownRequested() ||
+        (chainTip != nullptr && parsedTip != chainTip)) {
+        const std::string msg = "Omni Core initialization stopped before confirmed-block catch-up finished. "
+                                "Refusing to continue with incomplete Omni state.";
+        PrintToLog("%s\n", msg);
+        InitError(Untranslated(msg));
+        return 1;
+    }
+
     if (nWaterlineBlock >= ConsensusParams().GENESIS_BLOCK - 1) {
         // advance the waterline so that we start on the next unaccounted for block
         nWaterlineBlock += 1;
@@ -1670,9 +1968,17 @@ int mastercore_init(node::NodeContext& node)
 int mastercore_shutdown()
 {
     if (omniValidationInterface) {
-        auto blockIndex = GetActiveChain().Tip();
-        if (blockIndex && blockIndex->nHeight > ConsensusParams().GENESIS_BLOCK) {
-            PersistInMemoryState(blockIndex);
+        UnregisterSharedValidationInterface(omniValidationInterface);
+        if (OmniStateIncomplete()) {
+            // A half-parsed block, or a confirmed input that could not be
+            // resolved, must not advance the persisted watermark.
+            PrintToLog("Omni state is incomplete; not persisting and removing MP_persist\n");
+            InvalidateOmniPersist();
+        } else {
+            const CBlockIndex* blockIndex = OmniLastFullyParsedBlock();
+            if (blockIndex && blockIndex->nHeight > ConsensusParams().GENESIS_BLOCK) {
+                PersistInMemoryState(blockIndex);
+            }
         }
         omniValidationInterface.reset();
     }
@@ -1752,7 +2058,24 @@ bool ProcessTransaction(CCoinsViewCache& view, const CTransaction& tx, unsigned 
     mp_obj.unlockLogic();
     bool fFoundTx = false;
 
+    // Bind this confirmed transaction so GetCoin can fall back to the
+    // block undo record when the live coins sources miss.
+    ConfirmedTxLookupScope lookup;
+    lookup.Bind(pBlockIndex, tx, idx);
+
     int pop_ret = parseTransaction(false, view, tx, nBlock, idx, mp_obj, nBlockTime);
+    if (pop_ret == -101) {
+        // A confirmed Omni transaction whose inputs cannot be resolved must
+        // not be skipped: advancing the waterline would drop a valid tx and
+        // diverge from a node that parsed the same block live.
+        const std::string msg = strprintf(
+            "Omni Core cannot resolve inputs for confirmed transaction %s in block %d. "
+            "Refusing to skip the transaction and advance Omni state. "
+            "Shutting down; check block undo data and disk health, then restart.",
+            tx.GetHash().GetHex(), nBlock);
+        HaltOnUnresolvedConfirmedInput(msg);
+        return false;
+    }
     if (pop_ret >= 0) {
         assert(mp_obj.getEncodingClass() != NO_MARKER);
         assert(mp_obj.getSender().empty() == false);
@@ -1883,6 +2206,10 @@ bool GetTransaction(const uint256& hash, CTransactionRef& txOut, int& blockHeigh
 
 bool GetCoin(const COutPoint& outpoint, Coin& coin)
 {
+    // Unbound lookups (mempool, raw decode) keep the historical order:
+    // Omni coins cache, including the flushed chainstate snapshot, then
+    // the mempool / Omni TXDB fallback in GetTransaction.
+    // Undo data is consulted only while a confirmed block is bound.
     if (WITH_LOCK(cs_tally, return pCoinsCache->GetCoin(outpoint, coin))) {
         return true;
     }
@@ -1895,6 +2222,16 @@ bool GetCoin(const COutPoint& outpoint, Coin& coin)
             return true;
         }
     }
+    // Confirmed-block catch-up: the tip UTXO set has already spent this
+    // prevout, Omni never recorded the creating transaction, and -txindex
+    // is off. The undo data of the spending block still carries the coin.
+    if (g_confirmed_block_undo.tx_for_lookup != nullptr &&
+        GetCoinFromConfirmedUndo(*g_confirmed_block_undo.tx_for_lookup,
+                                 outpoint, coin)) {
+        return true;
+    }
+    PrintToLog("%s(): ERROR: failed to get input %s:%u - not in coins cache, Omni_TXDB, or confirmed block undo data\n",
+               __func__, outpoint.hash.ToString(), outpoint.n);
     return false;
 }
 
