@@ -469,4 +469,41 @@ BOOST_AUTO_TEST_CASE(sendtomany_total_overflow_no_wrap)
     BOOST_CHECK(metaTx.getAmount() > static_cast<uint64_t>(MAX_INT_8_BYTES));
 }
 
+BOOST_AUTO_TEST_CASE(bounded_string_decoding_and_pkt_clamp)
+{
+    const std::string addr{"1NNQKWM8mC35pBNPxV1noWFZEw7A5X6zXz"};
+    const unsigned int maxPayloadLen = 1 + MAX_PACKETS * PACKET_SIZE;
+
+    // Oversized Set() must clamp to sizeof(pkt) - 1 and preserve NUL sentinel.
+    std::vector<unsigned char> fullBuf(maxPayloadLen, 'A');
+    fullBuf[0] = 0x00; fullBuf[1] = 0x00;
+    fullBuf[2] = 0x00; fullBuf[3] = 50; // Tx 50 (CreatePropertyFixed)
+    CMPTransaction clampedTx;
+    clampedTx.Set(addr, addr, 0, uint256(), 500000, 0, fullBuf.data(), fullBuf.size(), 0, 0);
+    BOOST_CHECK_EQUAL(clampedTx.getPayloadSize(), static_cast<int>(maxPayloadLen - 1));
+    BOOST_CHECK(!clampedTx.interpret_Transaction());
+
+    // Non-NUL max-length payloads for Tx 50, 51, 54 must be cleanly rejected.
+    for (uint16_t txType : {uint16_t{50}, uint16_t{51}, uint16_t{54}}) {
+        std::vector<unsigned char> p(maxPayloadLen - 1, 'X');
+        p[0] = 0x00; p[1] = 0x00;
+        p[2] = static_cast<unsigned char>(txType >> 8);
+        p[3] = static_cast<unsigned char>(txType & 0xFF);
+        CMPTransaction tx;
+        tx.Set(addr, addr, 0, uint256(), 500000, 0, p.data(), p.size(), 0, 0);
+        BOOST_CHECK(!tx.interpret_Transaction());
+    }
+
+    // Optional-string payloads (Tx 55, 201, 65535) without NUL must stay bounded and valid.
+    for (uint16_t txType : {uint16_t{55}, uint16_t{201}, uint16_t{65535}}) {
+        std::vector<unsigned char> p(maxPayloadLen - 1, 'Y');
+        p[0] = 0x00; p[1] = 0x00;
+        p[2] = static_cast<unsigned char>(txType >> 8);
+        p[3] = static_cast<unsigned char>(txType & 0xFF);
+        CMPTransaction tx;
+        tx.Set(addr, addr, 0, uint256(), 500000, 0, p.data(), p.size(), 0, 0);
+        BOOST_CHECK(tx.interpret_Transaction());
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

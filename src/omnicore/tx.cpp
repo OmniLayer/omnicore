@@ -577,6 +577,7 @@ bool CMPTransaction::interpret_CreatePropertyFixed()
         return false;
     }
     const char* p = 11 + (char*) &pkt;
+    const char* pkt_end = (const char*) &pkt + pkt_size;
     std::vector<std::string> spstr;
     memcpy(&ecosystem, &pkt[4], 1);
     memcpy(&prop_type, &pkt[5], 2);
@@ -584,8 +585,17 @@ bool CMPTransaction::interpret_CreatePropertyFixed()
     memcpy(&prev_prop_id, &pkt[7], 4);
     SwapByteOrder32(prev_prop_id);
     for (int i = 0; i < 5; i++) {
-        spstr.push_back(std::string(p));
-        p += spstr.back().size() + 1;
+        const char* nul = (p < pkt_end) ? static_cast<const char*>(memchr(p, '\0', pkt_end - p)) : nullptr;
+        if (!nul) {
+            PrintToLog("%s(): rejected: malformed string value(s)\n", __func__);
+            return false;
+        }
+        spstr.emplace_back(p, nul);
+        p = nul + 1;
+    }
+    if (isOverrun(p + 8)) {
+        PrintToLog("%s(): rejected: malformed string value(s)\n", __func__);
+        return false;
     }
     int i = 0;
     memcpy(category, spstr[i].c_str(), std::min(spstr[i].length(), sizeof(category)-1)); i++;
@@ -625,6 +635,7 @@ bool CMPTransaction::interpret_CreatePropertyVariable()
         return false;
     }
     const char* p = 11 + (char*) &pkt;
+    const char* pkt_end = (const char*) &pkt + pkt_size;
     std::vector<std::string> spstr;
     memcpy(&ecosystem, &pkt[4], 1);
     memcpy(&prop_type, &pkt[5], 2);
@@ -632,8 +643,17 @@ bool CMPTransaction::interpret_CreatePropertyVariable()
     memcpy(&prev_prop_id, &pkt[7], 4);
     SwapByteOrder32(prev_prop_id);
     for (int i = 0; i < 5; i++) {
-        spstr.push_back(std::string(p));
-        p += spstr.back().size() + 1;
+        const char* nul = (p < pkt_end) ? static_cast<const char*>(memchr(p, '\0', pkt_end - p)) : nullptr;
+        if (!nul) {
+            PrintToLog("%s(): rejected: malformed string value(s)\n", __func__);
+            return false;
+        }
+        spstr.emplace_back(p, nul);
+        p = nul + 1;
+    }
+    if (isOverrun(p + 22)) {
+        PrintToLog("%s(): rejected: malformed string value(s)\n", __func__);
+        return false;
     }
     int i = 0;
     memcpy(category, spstr[i].c_str(), std::min(spstr[i].length(), sizeof(category)-1)); i++;
@@ -701,6 +721,7 @@ bool CMPTransaction::interpret_CreatePropertyManaged()
         return false;
     }
     const char* p = 11 + (char*) &pkt;
+    const char* pkt_end = (const char*) &pkt + pkt_size;
     std::vector<std::string> spstr;
     memcpy(&ecosystem, &pkt[4], 1);
     memcpy(&prop_type, &pkt[5], 2);
@@ -708,8 +729,13 @@ bool CMPTransaction::interpret_CreatePropertyManaged()
     memcpy(&prev_prop_id, &pkt[7], 4);
     SwapByteOrder32(prev_prop_id);
     for (int i = 0; i < 5; i++) {
-        spstr.push_back(std::string(p));
-        p += spstr.back().size() + 1;
+        const char* nul = (p < pkt_end) ? static_cast<const char*>(memchr(p, '\0', pkt_end - p)) : nullptr;
+        if (!nul) {
+            PrintToLog("%s(): rejected: malformed string value(s)\n", __func__);
+            return false;
+        }
+        spstr.emplace_back(p, nul);
+        p = nul + 1;
     }
     int i = 0;
     memcpy(category, spstr[i].c_str(), std::min(spstr[i].length(), sizeof(category)-1)); i++;
@@ -751,7 +777,9 @@ bool CMPTransaction::interpret_GrantTokens()
 
     // Get NFT data, was memo before and previously unused here.
     const char* p = 16 + (char*) &pkt;
-    std::string spstr(p);
+    const size_t max_len = static_cast<size_t>(pkt_size - 16);
+    const char* nul = static_cast<const char*>(memchr(p, '\0', max_len));
+    std::string spstr(p, nul ? static_cast<size_t>(nul - p) : max_len);
     memcpy(nonfungible_data, spstr.c_str(), std::min(spstr.length(), sizeof(nonfungible_data)-1));
 
     // Special case: if can't find the receiver -- assume grant to self!
@@ -1031,7 +1059,9 @@ bool CMPTransaction::interpret_NonFungibleData()
     memcpy(&nonfungible_data_type, &pkt[24], 1);
 
     const char* p = 25 + (char*) &pkt;
-    std::string spstr(p);
+    const size_t max_len = static_cast<size_t>(pkt_size - 25);
+    const char* nul = static_cast<const char*>(memchr(p, '\0', max_len));
+    std::string spstr(p, nul ? static_cast<size_t>(nul - p) : max_len);
     memcpy(nonfungible_data, spstr.c_str(), std::min(spstr.length(), sizeof(nonfungible_data)-1));
 
     if ((!rpcOnly && msc_debug_packets) || msc_debug_packets_readonly) {
@@ -1095,7 +1125,9 @@ bool CMPTransaction::interpret_Alert()
     SwapByteOrder32(alert_expiry);
 
     const char* p = 10 + (char*) &pkt;
-    std::string spstr(p);
+    const size_t max_len = static_cast<size_t>(pkt_size - 10);
+    const char* nul = static_cast<const char*>(memchr(p, '\0', max_len));
+    std::string spstr(p, nul ? static_cast<size_t>(nul - p) : max_len);
     memcpy(alert_text, spstr.c_str(), std::min(spstr.length(), sizeof(alert_text)-1));
 
     if ((!rpcOnly && msc_debug_packets) || msc_debug_packets_readonly) {
